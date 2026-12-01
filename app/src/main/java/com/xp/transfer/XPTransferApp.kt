@@ -50,6 +50,7 @@ fun XPTransferApp() {
     var isScanning by remember { mutableStateOf(false) }
     var isSending by remember { mutableStateOf(false) }
     var connectedIp by remember { mutableStateOf<String?>(null) }
+    var rpiAvailable by remember { mutableStateOf(false) }
     var consoleStatus by remember { mutableStateOf("Waiting for a console on your network") }
     var transferTaskId by remember { mutableStateOf<Long?>(null) }
     var transferTaskIp by remember { mutableStateOf<String?>(null) }
@@ -122,6 +123,44 @@ fun XPTransferApp() {
     }
     val browsePackages = { filePicker.launch(arrayOf("*/*")) }
 
+    fun installPackageUrlOnPs4(rawUrl: String, keepHostBrowser: Boolean = false) {
+        if (isDownloading) return
+        val ip = connectedIp
+        if (ip == null) {
+            downloadStatus = "Connect to your PS4 first, then send the PKG URL."
+            Toast.makeText(context, downloadStatus, Toast.LENGTH_LONG).show()
+            return
+        }
+        if (!rpiAvailable) {
+            downloadStatus = "Remote URL installation requires Remote Package Installer on the PS4 (port 12800). BinLoader-only mode cannot use this URL route."
+            Toast.makeText(context, downloadStatus, Toast.LENGTH_LONG).show()
+            return
+        }
+        isDownloading = true
+        downloadStatus = "Sending the direct PKG URL to PS4…"
+        dialog = if (keepHostBrowser) ActiveDialog.HOST_BROWSER else null
+        scope.launch {
+            try {
+                val response = withContext(Dispatchers.IO) { installer.installDirect(ip, rawUrl) }
+                if (!response.accepted) error("PS4 rejected the URL: ${response.message}")
+                transferTaskId = response.taskId
+                transferTaskIp = if (response.taskId != null) ip else null
+                transferProgressStatus = if (response.taskId != null) {
+                    "PS4 accepted the remote URL as task #${response.taskId}. The console downloads the PKG from the host."
+                } else {
+                    "PS4 accepted the remote PKG URL. The console downloads it from the host; this RPI response did not include a task ID."
+                }
+                downloadStatus = "URL sent successfully. PS4 is downloading the PKG directly; the phone is not downloading the package."
+                Toast.makeText(context, downloadStatus, Toast.LENGTH_LONG).show()
+            } catch (error: Exception) {
+                downloadStatus = "Could not send URL to PS4: ${error.message ?: "unknown error"}"
+                Toast.makeText(context, downloadStatus, Toast.LENGTH_LONG).show()
+            } finally {
+                isDownloading = false
+            }
+        }
+    }
+
     fun downloadPackage(rawUrl: String, keepHostBrowser: Boolean = false) {
         if (isDownloading) return
         isDownloading = true
@@ -179,6 +218,7 @@ fun XPTransferApp() {
                 val verified = found.firstOrNull { it.binLoaderResponded } ?: found.firstOrNull { it.rpiResponded }
                 if (verified != null) {
                     connectedIp = verified.address
+                    rpiAvailable = verified.rpiResponded
                     manualIp = verified.address
                     consoleStatus = when {
                         verified.binLoaderResponded && verified.rpiResponded -> "GoldHEN BinLoader ready; RPI fallback available."
@@ -188,11 +228,13 @@ fun XPTransferApp() {
                     Toast.makeText(context, "PS4 found at ${verified.address}", Toast.LENGTH_LONG).show()
                 } else {
                     connectedIp = null
+                    rpiAvailable = false
                     consoleStatus = "No supported PS4 transfer service found. Enable GoldHEN Payload Server or RPI."
                     Toast.makeText(context, "No GoldHEN BinLoader or RPI service found.", Toast.LENGTH_LONG).show()
                 }
             } catch (error: Exception) {
                 connectedIp = null
+                rpiAvailable = false
                 consoleStatus = "Scan failed: ${error.message ?: "network error"}"
             } finally {
                 isScanning = false
@@ -413,6 +455,7 @@ fun XPTransferApp() {
                                 val (binLoader, rpi) = services
                                 val responds = binLoader || rpi
                                 connectedIp = if (responds) validated else null
+                                rpiAvailable = rpi
                                 consoleStatus = when {
                                     binLoader && rpi -> "GoldHEN BinLoader ready; RPI fallback available."
                                     binLoader -> "GoldHEN BinLoader verified. RPI fallback not detected."
@@ -422,6 +465,7 @@ fun XPTransferApp() {
                                 Toast.makeText(context, consoleStatus, Toast.LENGTH_LONG).show()
                             } catch (error: Exception) {
                                 connectedIp = null
+                                rpiAvailable = false
                                 consoleStatus = "Connection check failed: ${error.message ?: "network error"}"
                                 Toast.makeText(context, consoleStatus, Toast.LENGTH_LONG).show()
                             }
@@ -444,7 +488,7 @@ fun XPTransferApp() {
                     ) {
                         Toast.makeText(context, "Enter a valid HTTP or HTTPS hosting link.", Toast.LENGTH_LONG).show()
                     } else if (candidate.substringBefore('?').endsWith(".pkg", true)) {
-                        downloadPackage(candidate)
+                        installPackageUrlOnPs4(candidate)
                     } else {
                         hostStartUrl = candidate
                         dialog = ActiveDialog.HOST_BROWSER
@@ -459,7 +503,7 @@ fun XPTransferApp() {
                 isDownloading = isDownloading,
                 onPkgLinkReady = { candidate ->
                     directUrl = candidate
-                    downloadPackage(candidate, keepHostBrowser = true)
+                    installPackageUrlOnPs4(candidate, keepHostBrowser = true)
                 }
             )
             null -> Unit

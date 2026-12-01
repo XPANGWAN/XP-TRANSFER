@@ -44,7 +44,7 @@ fun XPTransferApp() {
     var isSending by remember { mutableStateOf(false) }
     var connectedIp by remember { mutableStateOf<String?>(null) }
     var consoleStatus by remember { mutableStateOf("Waiting for a console on your network") }
-    var fileServer by remember { mutableStateOf<RangeFileServer?>(null) }
+    var fileServer by remember { mutableStateOf<RangeFileServer?>(null) }\n    var activeServerUrl by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val installer = remember { RemotePackageInstallerClient() }
@@ -113,18 +113,15 @@ fun XPTransferApp() {
         scope.launch {
             var createdServer: RangeFileServer? = null
             try {
-                val activeServer = fileServer ?: RangeFileServer(context, file.uri, file.name).also { createdServer = it }
-                val packageUrl = withContext(Dispatchers.IO) {
-                    if (fileServer == null) activeServer.start()
-                    else "http://already-running"
-                }
-                if (createdServer != null) fileServer = activeServer
-                val url = if (packageUrl == "http://already-running") {
-                    // Reuse the active server URL stored when it was first started.
-                    activeServerUrl ?: error("The local package server URL is unavailable.")
+                val existingServer = fileServer
+                val server = existingServer ?: RangeFileServer(context, file.uri, file.name)
+                val url = if (existingServer == null) {
+                    withContext(Dispatchers.IO) { server.start() }.also {
+                        fileServer = server
+                        activeServerUrl = it
+                    }
                 } else {
-                    activeServerUrl = packageUrl
-                    packageUrl
+                    activeServerUrl ?: error("The local package server URL is unavailable.")
                 }
                 downloadStatus = "Sending install request to PS4…"
                 val response = withContext(Dispatchers.IO) { installer.installDirect(ip, url) }

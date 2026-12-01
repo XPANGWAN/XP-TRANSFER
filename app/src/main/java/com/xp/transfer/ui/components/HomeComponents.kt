@@ -39,7 +39,7 @@ fun HeroTitle() {
 }
 
 @Composable
-fun ConsoleCard(onScan: () -> Unit, onManual: () -> Unit) {
+fun ConsoleCard(onScan: () -> Unit, onManual: () -> Unit, consoleStatus: String, consoleAddress: String?) {
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
             .background(Brush.linearGradient(listOf(Color(0xFF24262C), Color(0xFF15171C), Color(0xFF171316))))
@@ -52,7 +52,7 @@ fun ConsoleCard(onScan: () -> Unit, onManual: () -> Unit) {
                 Text("CONSOLE STATUS", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
             }
             Spacer(Modifier.weight(1f))
-            StatusPill("NOT CONNECTED")
+            StatusPill(if (consoleAddress != null) "PS4 FOUND" else "NOT CONNECTED")
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(54.dp).clip(RoundedCornerShape(17.dp)).background(Color(0xFF292C33)), contentAlignment = Alignment.Center) {
@@ -61,7 +61,7 @@ fun ConsoleCard(onScan: () -> Unit, onManual: () -> Unit) {
             Spacer(Modifier.width(13.dp))
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text("PlayStation 4", color = Silver, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Text("Waiting for a console on your network", color = Muted, fontSize = 11.sp)
+                Text(consoleAddress ?: consoleStatus, color = Muted, fontSize = 11.sp)
             }
         }
         HorizontalDivider(color = Line)

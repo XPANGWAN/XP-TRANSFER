@@ -42,6 +42,8 @@ private fun isPkgCandidate(raw: String): Boolean {
 fun HostLinkDialog(
     initialUrl: String,
     onDismiss: () -> Unit,
+    downloadStatus: String,
+    isDownloading: Boolean,
     onPkgLinkReady: (String) -> Unit
 ) {
     var webView by remember { mutableStateOf<WebView?>(null) }
@@ -227,14 +229,20 @@ fun HostLinkDialog(
                     Text("A possible PKG download link was detected.", color = Silver, style = MaterialTheme.typography.bodySmall)
                     Button(
                         onClick = { onPkgLinkReady(candidate) },
+                        enabled = !isDownloading,
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(containerColor = Red)
                     ) {
-                        Text("Use detected download link")
+                        Text(if (isDownloading) "Downloading detected PKG…" else "Download detected PKG")
                     }
+                    Text(
+                        downloadStatus,
+                        color = if (downloadStatus.startsWith("Download complete")) Red else Muted,
+                        style = MaterialTheme.typography.bodySmall
+                    )
                 }
                 Text(
-                    "Complete CAPTCHA and ad steps yourself. Ad and redirect pages stay inside this browser; use Back to return to the previous page.",
+                    "Complete CAPTCHA and ad steps yourself. After detecting a PKG, this browser stays open: use Back to return to the host page, or Close when finished.",
                     color = Muted,
                     style = MaterialTheme.typography.labelSmall
                 )

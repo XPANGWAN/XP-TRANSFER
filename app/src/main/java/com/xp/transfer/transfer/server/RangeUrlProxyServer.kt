@@ -114,7 +114,8 @@ class RangeUrlProxyServer(
                     val actualStart = match?.groupValues?.getOrNull(1)?.toLongOrNull()
                     val actualEnd = match?.groupValues?.getOrNull(2)?.toLongOrNull()
                     val actualTotal = match?.groupValues?.getOrNull(3)?.toLongOrNull()
-                    if (actualStart != requested.first || actualEnd != requested.second ||
+                    if (actualStart == null || actualEnd == null || actualTotal == null ||
+                        actualStart != requested.first || actualEnd != requested.second ||
                         actualTotal != info.sizeBytes || actualEnd < actualStart) {
                         respond(output, 502, "Upstream Range Mismatch", 0L)
                         return

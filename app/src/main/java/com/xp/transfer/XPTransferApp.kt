@@ -90,9 +90,8 @@ fun XPTransferApp() {
                 }
             }
         }
-    }
 
-    when (dialog) {
+        when (dialog) {
         ActiveDialog.SCAN -> InfoDialog(
             title = "PS4 discovery",
             message = "Automatic discovery will scan your local Wi-Fi network for a compatible Remote Package Installer service. The network engine is being added in the next development phase.",
@@ -119,5 +118,6 @@ fun XPTransferApp() {
             onDismiss = { dialog = null }
         )
         null -> Unit
+        }
     }
 }

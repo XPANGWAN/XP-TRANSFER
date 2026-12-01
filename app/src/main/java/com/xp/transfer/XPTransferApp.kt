@@ -19,6 +19,9 @@ import androidx.compose.ui.unit.dp
 import com.xp.transfer.data.downloads.DirectPackageDownloader
 import com.xp.transfer.data.files.PackageFile
 import com.xp.transfer.data.files.PackageFileRepository
+import com.xp.transfer.network.discovery.LanPs4Discovery
+import com.xp.transfer.network.protocols.RemotePackageInstallerClient
+import com.xp.transfer.transfer.server.RangeFileServer
 import com.xp.transfer.ui.components.*
 import com.xp.transfer.ui.screens.*
 import com.xp.transfer.ui.theme.*
@@ -37,15 +40,29 @@ fun XPTransferApp() {
     var selectedFile by remember { mutableStateOf<PackageFile?>(null) }
     var downloadStatus by remember { mutableStateOf("No download started") }
     var isDownloading by remember { mutableStateOf(false) }
+    var isScanning by remember { mutableStateOf(false) }
+    var isSending by remember { mutableStateOf(false) }
+    var connectedIp by remember { mutableStateOf<String?>(null) }
+    var consoleStatus by remember { mutableStateOf("Waiting for a console on your network") }
+    var fileServer by remember { mutableStateOf<RangeFileServer?>(null) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val installer = remember { RemotePackageInstallerClient() }
+
+    DisposableEffect(Unit) {
+        onDispose { fileServer?.close() }
+    }
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             try {
                 val flags = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
                 runCatching { context.contentResolver.takePersistableUriPermission(uri, flags) }
-                selectedFile = PackageFileRepository.inspect(context, uri)
+                val inspected = PackageFileRepository.inspect(context, uri)
+                fileServer?.close()
+                fileServer = null
+                selectedFile = inspected
+                downloadStatus = "Package selected and ready."
                 Toast.makeText(context, "PKG file added to your selection.", Toast.LENGTH_SHORT).show()
                 tab = 2
             } catch (error: Exception) {
@@ -54,6 +71,78 @@ fun XPTransferApp() {
         }
     }
     val browsePackages = { filePicker.launch(arrayOf("*/*")) }
+
+    fun scanForConsole() {
+        if (isScanning) return
+        isScanning = true
+        consoleStatus = "Scanning local Wi-Fi network…"
+        scope.launch {
+            try {
+                val found = LanPs4Discovery.scan()
+                val verified = found.firstOrNull { it.apiResponded }
+                if (verified != null) {
+                    connectedIp = verified.address
+                    manualIp = verified.address
+                    consoleStatus = "Remote Package Installer responded."
+                    Toast.makeText(context, "PS4 found at ${verified.address}", Toast.LENGTH_LONG).show()
+                } else if (found.isNotEmpty()) {
+                    connectedIp = null
+                    consoleStatus = "Port 12800 is open, but RPI did not confirm."
+                    Toast.makeText(context, "A device answered on port 12800, but it was not verified as RPI.", Toast.LENGTH_LONG).show()
+                } else {
+                    consoleStatus = "No Remote Package Installer found. Check Wi-Fi and open RPI on PS4."
+                    Toast.makeText(context, "No PS4 Remote Package Installer found.", Toast.LENGTH_LONG).show()
+                }
+            } catch (error: Exception) {
+                consoleStatus = "Scan failed: ${error.message ?: "network error"}"
+            } finally {
+                isScanning = false
+            }
+        }
+    }
+
+    fun sendSelectedPackage() {
+        val file = selectedFile ?: return
+        val ip = connectedIp ?: run {
+            Toast.makeText(context, "Connect to your PS4 first.", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (isSending) return
+        isSending = true
+        downloadStatus = "Preparing local package server…"
+        scope.launch {
+            var createdServer: RangeFileServer? = null
+            try {
+                val activeServer = fileServer ?: RangeFileServer(context, file.uri, file.name).also { createdServer = it }
+                val packageUrl = withContext(Dispatchers.IO) {
+                    if (fileServer == null) activeServer.start()
+                    else "http://already-running"
+                }
+                if (createdServer != null) fileServer = activeServer
+                val url = if (packageUrl == "http://already-running") {
+                    // Reuse the active server URL stored when it was first started.
+                    activeServerUrl ?: error("The local package server URL is unavailable.")
+                } else {
+                    activeServerUrl = packageUrl
+                    packageUrl
+                }
+                downloadStatus = "Sending install request to PS4…"
+                val response = withContext(Dispatchers.IO) { installer.installDirect(ip, url) }
+                downloadStatus = if (response.accepted) {
+                    "PS4 accepted the install request. Keep XP-TRANSFER open during transfer."
+                } else {
+                    "PS4 rejected the request: ${response.message}"
+                }
+                Toast.makeText(context, downloadStatus, Toast.LENGTH_LONG).show()
+            } catch (error: Exception) {
+                createdServer?.close()
+                downloadStatus = "Transfer request failed: ${error.message ?: "unknown error"}"
+                Toast.makeText(context, downloadStatus, Toast.LENGTH_LONG).show()
+            } finally {
+                isSending = false
+            }
+        }
+    }
 
     XPTransferTheme {
         Scaffold(
@@ -91,10 +180,12 @@ fun XPTransferApp() {
                 when (tab) {
                     0 -> item {
                         HomeScreen(
-                            onScan = { dialog = ActiveDialog.SCAN },
+                            onScan = { scanForConsole() },
                             onManual = { dialog = ActiveDialog.MANUAL_IP },
                             onPhone = browsePackages,
-                            onUrl = { dialog = ActiveDialog.DIRECT_URL }
+                            onUrl = { dialog = ActiveDialog.DIRECT_URL },
+                            consoleStatus = if (isScanning) "Scanning local network…" else consoleStatus,
+                            consoleAddress = connectedIp?.let { "PS4 • $it" }
                         )
                     }
                     1 -> item { TransfersScreen() }
@@ -102,7 +193,14 @@ fun XPTransferApp() {
                         FilesScreen(
                             selectedFile = selectedFile,
                             onBrowse = browsePackages,
-                            onRemove = { selectedFile = null },
+                            onRemove = {
+                                fileServer?.close()
+                                fileServer = null
+                                activeServerUrl = null
+                                selectedFile = null
+                            },
+                            onSend = { sendSelectedPackage() },
+                            canSend = connectedIp != null && !isSending,
                             downloadStatus = downloadStatus
                         )
                     }
@@ -114,16 +212,27 @@ fun XPTransferApp() {
         when (dialog) {
             ActiveDialog.SCAN -> InfoDialog(
                 title = "PS4 discovery",
-                message = "Automatic discovery will scan your local Wi-Fi network for a compatible Remote Package Installer service. The network engine is planned as the next phase.",
+                message = "The app scans your local Wi-Fi subnet for devices running Remote Package Installer on port 12800. Keep RPI open on the PS4.",
                 confirm = { dialog = null }, confirmLabel = "Got it", dismiss = { dialog = null }
             )
             ActiveDialog.MANUAL_IP -> EntryDialog(
                 title = "Connect using IP", label = "PS4 IP address", value = manualIp,
                 onValue = { manualIp = it }, placeholder = "192.168.1.100",
-                confirmLabel = "Save address",
+                confirmLabel = "Verify address",
                 onConfirm = {
-                    dialog = null
-                    Toast.makeText(context, "Address saved for the connection phase.", Toast.LENGTH_LONG).show()
+                    try {
+                        val validated = installer.validateIp(manualIp)
+                        dialog = null
+                        consoleStatus = "Checking Remote Package Installer…"
+                        scope.launch {
+                            val responds = withContext(Dispatchers.IO) { installer.probe(validated) }
+                            connectedIp = validated
+                            consoleStatus = if (responds) "Remote Package Installer verified." else "Address saved; RPI did not respond to the probe."
+                            Toast.makeText(context, consoleStatus, Toast.LENGTH_LONG).show()
+                        }
+                    } catch (error: Exception) {
+                        Toast.makeText(context, error.message ?: "Invalid IP address.", Toast.LENGTH_LONG).show()
+                    }
                 },
                 onDismiss = { dialog = null }
             )
@@ -138,16 +247,28 @@ fun XPTransferApp() {
                         dialog = null
                         scope.launch {
                             try {
+                                var lastProgress = -1
                                 val result = withContext(Dispatchers.IO) {
                                     DirectPackageDownloader(context).download(directUrl) { done, total ->
-                                        downloadStatus = if (total != null && total > 0L) {
-                                            val percent = (done * 100 / total).coerceIn(0, 100)
-                                            "Downloading PKG: " + percent + "%"
+                                        val status = if (total != null && total > 0L) {
+                                            val percent = (done * 100 / total).coerceIn(0, 100).toInt()
+                                            if (percent != lastProgress) {
+                                                lastProgress = percent
+                                                "Downloading PKG: $percent%"
+                                            } else null
                                         } else {
-                                            "Downloaded " + (done / (1024 * 1024)) + " MB"
+                                            val megabytes = (done / (1024 * 1024)).toInt()
+                                            if (megabytes != lastProgress) {
+                                                lastProgress = megabytes
+                                                "Downloaded $megabytes MB"
+                                            } else null
                                         }
+                                        if (status != null) scope.launch(Dispatchers.Main.immediate) { downloadStatus = status }
                                     }
                                 }
+                                fileServer?.close()
+                                fileServer = null
+                                activeServerUrl = null
                                 selectedFile = result
                                 downloadStatus = "Download complete: " + result.name
                                 tab = 2
@@ -167,3 +288,5 @@ fun XPTransferApp() {
         }
     }
 }
+
+private var activeServerUrl: String? = null

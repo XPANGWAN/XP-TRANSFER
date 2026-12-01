@@ -64,7 +64,7 @@ fun FilesScreen(
                 }
             }
         }
-        Text(downloadStatus, color = Muted, style = MaterialTheme.typography.bodySmall)
+        Button(onClick = onSend, enabled = canSend && selectedFile != null, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Red)) {\n            Icon(Icons.Rounded.Send, contentDescription = null)\n            Spacer(Modifier.width(8.dp))\n            Text("Send to PS4")\n        }\n        Text(downloadStatus, color = Muted, style = MaterialTheme.typography.bodySmall)
         TipCard()
     }
 }

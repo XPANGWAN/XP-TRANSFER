@@ -98,6 +98,7 @@ fun XPTransferApp() {
                     consoleStatus = "Port 12800 is open, but RPI did not confirm."
                     Toast.makeText(context, "A device answered on port 12800, but it was not verified as RPI.", Toast.LENGTH_LONG).show()
                 } else {
+                    connectedIp = null
                     consoleStatus = "No Remote Package Installer found. Check Wi-Fi and open RPI on PS4."
                     Toast.makeText(context, "No PS4 Remote Package Installer found.", Toast.LENGTH_LONG).show()
                 }
@@ -117,6 +118,9 @@ fun XPTransferApp() {
         }
         if (isSending) return
         isSending = true
+        transferTaskId = null
+        transferTaskIp = null
+        transferProgressStatus = "Waiting for PS4 install task information."
         downloadStatus = "Preparing local package server…"
         scope.launch {
             try {
@@ -142,10 +146,16 @@ fun XPTransferApp() {
                     }
                     "PS4 accepted the install request. Keep XP-TRANSFER open during transfer."
                 } else {
+                    server.close()
+                    fileServer = null
+                    activeServerUrl = null
                     "PS4 rejected the request: ${response.message}"
                 }
                 Toast.makeText(context, downloadStatus, Toast.LENGTH_LONG).show()
             } catch (error: Exception) {
+                fileServer?.close()
+                fileServer = null
+                activeServerUrl = null
                 downloadStatus = "Transfer request failed: ${error.message ?: "unknown error"}"
                 Toast.makeText(context, downloadStatus, Toast.LENGTH_LONG).show()
             } finally {
@@ -257,12 +267,23 @@ fun XPTransferApp() {
                     try {
                         val validated = installer.validateIp(manualIp)
                         dialog = null
+                        connectedIp = null
                         consoleStatus = "Checking Remote Package Installer…"
                         scope.launch {
-                            val responds = withContext(Dispatchers.IO) { installer.probe(validated) }
-                            connectedIp = validated
-                            consoleStatus = if (responds) "Remote Package Installer verified." else "Address saved; RPI did not respond to the probe."
-                            Toast.makeText(context, consoleStatus, Toast.LENGTH_LONG).show()
+                            try {
+                                val responds = withContext(Dispatchers.IO) { installer.probe(validated) }
+                                connectedIp = if (responds) validated else null
+                                consoleStatus = if (responds) {
+                                    "Remote Package Installer verified."
+                                } else {
+                                    "RPI did not respond. Check the IP and keep RPI open on PS4."
+                                }
+                                Toast.makeText(context, consoleStatus, Toast.LENGTH_LONG).show()
+                            } catch (error: Exception) {
+                                connectedIp = null
+                                consoleStatus = "Connection check failed: ${error.message ?: "network error"}"
+                                Toast.makeText(context, consoleStatus, Toast.LENGTH_LONG).show()
+                            }
                         }
                     } catch (error: Exception) {
                         Toast.makeText(context, error.message ?: "Invalid IP address.", Toast.LENGTH_LONG).show()

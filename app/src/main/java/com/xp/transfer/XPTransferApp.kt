@@ -183,20 +183,20 @@ fun XPTransferApp() {
         scope.launch {
             try {
                 val found = LanPs4Discovery.scan()
-                val verified = found.firstOrNull { it.apiResponded }
+                val verified = found.firstOrNull { it.binLoaderResponded } ?: found.firstOrNull { it.rpiResponded }
                 if (verified != null) {
                     connectedIp = verified.address
                     manualIp = verified.address
-                    consoleStatus = "Remote Package Installer responded."
+                    consoleStatus = when {
+                        verified.binLoaderResponded && verified.rpiResponded -> "GoldHEN BinLoader ready; RPI fallback available."
+                        verified.binLoaderResponded -> "GoldHEN BinLoader ready. RPI fallback not detected."
+                        else -> "RPI fallback ready. GoldHEN BinLoader not detected."
+                    }
                     Toast.makeText(context, "PS4 found at ${verified.address}", Toast.LENGTH_LONG).show()
-                } else if (found.isNotEmpty()) {
-                    connectedIp = null
-                    consoleStatus = "Port 12800 is open, but RPI did not confirm."
-                    Toast.makeText(context, "A device answered on port 12800, but it was not verified as RPI.", Toast.LENGTH_LONG).show()
                 } else {
                     connectedIp = null
-                    consoleStatus = "No Remote Package Installer found. Check Wi-Fi and open RPI on PS4."
-                    Toast.makeText(context, "No PS4 Remote Package Installer found.", Toast.LENGTH_LONG).show()
+                    consoleStatus = "No supported PS4 transfer service found. Enable GoldHEN Payload Server or RPI."
+                    Toast.makeText(context, "No GoldHEN BinLoader or RPI service found.", Toast.LENGTH_LONG).show()
                 }
             } catch (error: Exception) {
                 connectedIp = null
@@ -407,15 +407,22 @@ fun XPTransferApp() {
                         val validated = installer.validateIp(manualIp)
                         dialog = null
                         connectedIp = null
-                        consoleStatus = "Checking Remote Package Installer…"
+                        consoleStatus = "Checking GoldHEN BinLoader and RPI…"
                         scope.launch {
                             try {
-                                val responds = withContext(Dispatchers.IO) { installer.probe(validated) }
+                                val services = withContext(Dispatchers.IO) {
+                                    val binLoader = dpiClient.probe(validated)
+                                    val rpi = installer.probe(validated)
+                                    binLoader to rpi
+                                }
+                                val (binLoader, rpi) = services
+                                val responds = binLoader || rpi
                                 connectedIp = if (responds) validated else null
-                                consoleStatus = if (responds) {
-                                    "Remote Package Installer verified."
-                                } else {
-                                    "RPI did not respond. Check the IP and keep RPI open on PS4."
+                                consoleStatus = when {
+                                    binLoader && rpi -> "GoldHEN BinLoader ready; RPI fallback available."
+                                    binLoader -> "GoldHEN BinLoader verified. RPI fallback not detected."
+                                    rpi -> "RPI fallback verified. GoldHEN BinLoader not detected."
+                                    else -> "No supported service responded. Enable GoldHEN Payload Server or RPI."
                                 }
                                 Toast.makeText(context, consoleStatus, Toast.LENGTH_LONG).show()
                             } catch (error: Exception) {

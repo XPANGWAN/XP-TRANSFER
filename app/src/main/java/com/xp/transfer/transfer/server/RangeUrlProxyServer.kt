@@ -41,6 +41,7 @@ class RangeUrlProxyServer(
             val socket = ServerSocket(port, 24, java.net.InetAddress.getByName("0.0.0.0"))
             socket.soTimeout = 1000
             listener = socket
+            lastRequestAtMs = System.currentTimeMillis()
             Thread({
                 while (running.get()) {
                     try {

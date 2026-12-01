@@ -27,7 +27,7 @@ object LanPs4Discovery {
                             val request = "POST /api/is_exists HTTP/1.1\r\nHost: $host:$port\r\nContent-Type: application/json\r\nContent-Length: ${body.toByteArray().size}\r\nConnection: close\r\n\r\n$body"
                             socket.getOutputStream().apply { write(request.toByteArray(Charsets.US_ASCII)); flush() }
                             val response = socket.getInputStream().bufferedReader().readLine().orEmpty()
-                            val apiAnswered = response.contains("200") || response.contains("400") || response.contains("404")
+                            val apiAnswered = response.contains(" 200 ")
                             DiscoveredPs4(host, port, apiAnswered)
                         }
                     } catch (_: Exception) { null }

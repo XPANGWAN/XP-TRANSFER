@@ -50,7 +50,8 @@ class RemotePackageInstallerClient(private val port: Int = 12800) {
                 json.optString("message").ifBlank { json.optString("status").ifBlank { response.ifBlank { "Request accepted by PS4." } } }
             }.getOrDefault(response.ifBlank { "Request accepted by PS4." })
             val accepted = !message.contains("fail", true) && !message.contains("error", true)
-            val taskId = runCatching { JSONObject(response).optLong("task_id", -1L).takeIf { it >= 0L } }.getOrNull()\n            return InstallResponse(accepted, message, taskId)
+            val taskId = runCatching { JSONObject(response).optLong("task_id", -1L).takeIf { it >= 0L } }.getOrNull()
+            return InstallResponse(accepted, message, taskId)
         } finally {
             connection.disconnect()
         }

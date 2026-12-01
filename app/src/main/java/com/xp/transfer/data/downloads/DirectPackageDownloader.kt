@@ -8,15 +8,18 @@ import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLConnection
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.Locale
 
 class DirectPackageDownloader(private val context: Context) {
     fun download(rawUrl: String, onProgress: (Long, Long?) -> Unit): PackageFile {
-        val parsed = URL(rawUrl.trim())
-        require(parsed.protocol.equals("https", true) || parsed.protocol.equals("http", true)) {
+        val initialUrl = URL(rawUrl.trim())
+        require(initialUrl.protocol.equals("https", true) || initialUrl.protocol.equals("http", true)) {
             "Only HTTP and HTTPS download links are supported."
         }
-        require(parsed.userInfo == null) { "Links containing embedded credentials are not supported." }
+        require(initialUrl.userInfo == null) { "Links containing embedded credentials are not supported." }
 
         val directory = File(context.getExternalFilesDir(null) ?: context.filesDir, "packages")
         if (!directory.exists() && !directory.mkdirs()) error("Unable to create the package download folder.")
@@ -24,20 +27,25 @@ class DirectPackageDownloader(private val context: Context) {
         var connection: HttpURLConnection? = null
         var temporary: File? = null
         try {
-            connection = (URL(rawUrl.trim()).openConnection() as HttpURLConnection).apply {
+            connection = (initialUrl.openConnection() as HttpURLConnection).apply {
                 connectTimeout = 20_000
-                readTimeout = 30_000
+                readTimeout = 60_000
                 instanceFollowRedirects = true
                 requestMethod = "GET"
                 setRequestProperty("User-Agent", "XP-TRANSFER/0.1")
+                setRequestProperty("Accept", "application/vnd.playstation.package, application/octet-stream, */*")
             }
             val status = connection.responseCode
             require(status in 200..299) { "Download server returned HTTP $status." }
+            require(connection.url.protocol.equals("http", true) || connection.url.protocol.equals("https", true)) {
+                "The download redirected to an unsupported protocol."
+            }
 
             val disposition = connection.getHeaderField("Content-Disposition").orEmpty()
-            val headerName = Regex("""filename\\*=UTF-8''([^;]+)""", RegexOption.IGNORE_CASE)
+            val headerName = Regex("""filename\*\s*=\s*UTF-8''([^;]+)""", RegexOption.IGNORE_CASE)
                 .find(disposition)?.groupValues?.getOrNull(1)
-                ?: Regex("""filename="?([^";]+)""", RegexOption.IGNORE_CASE)
+                ?.let { runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrDefault(it) }
+                ?: Regex("""filename\s*=\s*"?([^";]+)""", RegexOption.IGNORE_CASE)
                     .find(disposition)?.groupValues?.getOrNull(1)
             val urlName = connection.url.path.substringAfterLast('/').takeIf { it.isNotBlank() }
             val fileName = (headerName ?: urlName ?: "download.pkg")
@@ -50,7 +58,7 @@ class DirectPackageDownloader(private val context: Context) {
             val safeName = fileName.replace(Regex("[^A-Za-z0-9._-]"), "_")
                 .take(120).ifBlank { "download.pkg" }
             val target = File(directory, safeName)
-            temporary = File(directory, "${safeName}.${System.nanoTime()}.part")
+            temporary = File.createTempFile("xp-transfer-", ".part", directory)
             val total = connection.contentLengthLong.takeIf { it >= 0L }
             var downloaded = 0L
             connection.inputStream.buffered().use { input ->
@@ -59,21 +67,30 @@ class DirectPackageDownloader(private val context: Context) {
                     while (true) {
                         val count = input.read(buffer)
                         if (count < 0) break
+                        if (count == 0) continue
                         output.write(buffer, 0, count)
                         downloaded += count
                         onProgress(downloaded, total)
                     }
+                    output.flush()
                 }
             }
             require(downloaded > 0L) { "The server returned an empty file." }
-            if (target.exists() && !target.delete()) error("Unable to replace the previous download.")
-            if (!temporary.renameTo(target)) error("Unable to finalize the downloaded package.")
+            require(total == null || downloaded == total) {
+                "The download was incomplete: received $downloaded of $total bytes."
+            }
+
+            try {
+                Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
             temporary = null
             return PackageFile(
-                target.let(Uri::fromFile),
-                target.name,
-                target.length(),
-                URLConnection.guessContentTypeFromName(target.name)
+                uri = Uri.fromFile(target),
+                name = target.name,
+                sizeBytes = target.length(),
+                mimeType = URLConnection.guessContentTypeFromName(target.name)
             )
         } catch (error: Exception) {
             temporary?.delete()

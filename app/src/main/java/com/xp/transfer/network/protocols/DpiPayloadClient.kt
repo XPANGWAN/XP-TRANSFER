@@ -99,10 +99,10 @@ class DpiPayloadClient(
         callbackServer.bind(java.net.InetSocketAddress(phoneAddress, 0), 1)
         callbackServer.soTimeout = callbackTimeoutMs
         val callbackPort = callbackServer.localPort
-        val patchedPayload = loadAndPatchPayload(context, phoneAddress, callbackPort)
-
         var payloadSocket: Socket? = null
+        var payloadHandedOff = false
         try {
+            val patchedPayload = loadAndPatchPayload(context, phoneAddress, callbackPort)
             var lastError: Exception? = null
             var selectedPort: Int? = null
             for (port in payloadPortCandidates) {
@@ -129,6 +129,7 @@ class DpiPayloadClient(
                 output.write(patchedPayload)
                 output.flush()
             }
+            payloadHandedOff = true
             runCatching { sender.close() }
             payloadSocket = null
 
@@ -166,7 +167,11 @@ class DpiPayloadClient(
             runCatching { payloadSocket?.close() }
             runCatching { callbackServer.close() }
             if (error is DpiTransportException) throw error
-            throw DpiTransportException(error.message ?: "DPI transfer failed after payload handoff.", safeToFallback = false, cause = error)
+            throw DpiTransportException(
+                error.message ?: "DPI transfer failed.",
+                safeToFallback = !payloadHandedOff,
+                cause = error
+            )
         }
     }
 

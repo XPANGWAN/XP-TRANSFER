@@ -10,6 +10,8 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URI
+import java.net.HttpURLConnection
+import java.net.URL
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -38,7 +40,26 @@ data class DpiTransferResult(
 class DpiPayloadClient(
     private val payloadPortCandidates: List<Int> = listOf(9090, 9021, 9020),
     private val callbackTimeoutMs: Int = 12_000
-) {
+ ) {
+    fun probe(ps4Ip: String): Boolean {
+        val ip = InetAddress.getByName(ps4Ip)
+        if (ip !is Inet4Address || ip.isLoopbackAddress) return false
+        val connection = (URL("http://$ps4Ip:9090/status").openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 1_500
+            readTimeout = 1_500
+        }
+        return try {
+            if (connection.responseCode !in 200..299) return false
+            val body = connection.inputStream.bufferedReader().use { it.readText() }
+            body.replace(" ", "").replace("\n", "").contains("\"status\":\"ready\"")
+        } catch (_: Exception) {
+            false
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     fun sendPackage(
         context: Context,
         ps4Ip: String,

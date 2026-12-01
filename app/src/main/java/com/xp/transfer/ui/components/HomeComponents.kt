@@ -2,6 +2,8 @@ package com.xp.transfer.ui.components
 
 package com.xp.transfer
 
+import com.xp.transfer.ui.theme.*
+
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent

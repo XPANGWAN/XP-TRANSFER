@@ -226,14 +226,14 @@ fun HostLinkDialog(
                     }
                 )
                 detectedUrl?.let { candidate ->
-                    Text("A possible PKG download link was detected.", color = Silver, style = MaterialTheme.typography.bodySmall)
+                    Text("A possible PKG download URL was detected. The PS4 will fetch it directly from the host.", color = Silver, style = MaterialTheme.typography.bodySmall)
                     Button(
                         onClick = { onPkgLinkReady(candidate) },
                         enabled = !isDownloading,
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(containerColor = Red)
                     ) {
-                        Text(if (isDownloading) "Downloading detected PKG…" else "Download detected PKG")
+                        Text(if (isDownloading) "Sending URL to PS4…" else "Send PKG URL to PS4")
                     }
                     Text(
                         downloadStatus,
@@ -242,7 +242,7 @@ fun HostLinkDialog(
                     )
                 }
                 Text(
-                    "Complete CAPTCHA and ad steps yourself. After detecting a PKG, this browser stays open: use Back to return to the host page, or Close when finished.",
+                    "Complete CAPTCHA and ad steps yourself. After detecting the final PKG link, send its URL to the PS4. The console downloads the file directly; the phone does not download the PKG. The host must allow the PS4 to access the link without your browser-only cookies or session.",
                     color = Muted,
                     style = MaterialTheme.typography.labelSmall
                 )

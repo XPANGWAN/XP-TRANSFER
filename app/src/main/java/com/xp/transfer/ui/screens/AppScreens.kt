@@ -61,7 +61,8 @@ fun FilesScreen(
     onRemove: () -> Unit,
     onSend: () -> Unit,
     canSend: Boolean,
-    downloadStatus: String
+    downloadStatus: String,
+    coverStatus: String
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
         PageTitle("Your files", "Your PKG library with game artwork.")
@@ -91,7 +92,11 @@ fun FilesScreen(
                             Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.Center) {
                                 Icon(Icons.Rounded.SportsEsports, contentDescription = null, tint = Red, modifier = Modifier.size(34.dp))
                                 Spacer(Modifier.height(8.dp))
-                                Text("GAME COVER", color = Muted, style = MaterialTheme.typography.labelSmall)
+                                Text(
+                                    if (selectedFile.titleId != null) "SEARCHING GAME ART" else "GAME COVER",
+                                    color = Muted,
+                                    style = MaterialTheme.typography.labelSmall
+                                )
                             }
                         }
                     }
@@ -100,6 +105,7 @@ fun FilesScreen(
                         selectedFile.titleId?.let { Text(it, color = Red, style = MaterialTheme.typography.labelMedium) }
                         Text(selectedFile.sizeLabel, color = Muted, style = MaterialTheme.typography.bodyMedium)
                         Text("Ready for transfer", color = Red, style = MaterialTheme.typography.bodySmall)
+                        Text(coverStatus, color = Muted, style = MaterialTheme.typography.bodySmall)
                         OutlinedButton(onClick = onPickCover, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
                             Icon(Icons.Rounded.Image, contentDescription = null)
                             Spacer(Modifier.width(5.dp))

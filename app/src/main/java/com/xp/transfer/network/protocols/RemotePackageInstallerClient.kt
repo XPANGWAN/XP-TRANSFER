@@ -5,7 +5,7 @@ import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.URL
 
-data class InstallResponse(val accepted: Boolean, val message: String)
+data class InstallResponse(val accepted: Boolean, val message: String, val taskId: Long? = null)
 
 class RemotePackageInstallerClient(private val port: Int = 12800) {
     fun validateIp(value: String): String {
@@ -50,7 +50,7 @@ class RemotePackageInstallerClient(private val port: Int = 12800) {
                 json.optString("message").ifBlank { json.optString("status").ifBlank { response.ifBlank { "Request accepted by PS4." } } }
             }.getOrDefault(response.ifBlank { "Request accepted by PS4." })
             val accepted = !message.contains("fail", true) && !message.contains("error", true)
-            return InstallResponse(accepted, message)
+            val taskId = runCatching { JSONObject(response).optLong("task_id", -1L).takeIf { it >= 0L } }.getOrNull()\n            return InstallResponse(accepted, message, taskId)
         } finally {
             connection.disconnect()
         }

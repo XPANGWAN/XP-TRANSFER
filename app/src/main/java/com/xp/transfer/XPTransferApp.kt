@@ -111,6 +111,10 @@ fun XPTransferApp() {
                 val inspected = PackageFileRepository.inspect(context, uri)
                 fileServer?.close()
                 fileServer = null
+                urlProxyServer?.close()
+                urlProxyServer = null
+                dpiSession?.close()
+                dpiSession = null
                 activeServerUrl = null
                 selectedFile = inspected
                 coverStatus = "Checking for official game artwork…"
@@ -447,6 +451,8 @@ fun XPTransferApp() {
                             onRemove = {
                                 fileServer?.close()
                                 fileServer = null
+                                urlProxyServer?.close()
+                                urlProxyServer = null
                                 activeServerUrl = null
                                 selectedFile = null
                                 transferTaskId = null

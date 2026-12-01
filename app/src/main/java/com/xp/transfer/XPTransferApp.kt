@@ -139,54 +139,57 @@ fun XPTransferApp() {
         isDownloading = true
         dialog = if (keepHostBrowser) ActiveDialog.HOST_BROWSER else null
         scope.launch {
+            var proxy: RangeUrlProxyServer? = null
             try {
-                if (rpiAvailable) {
-                    downloadStatus = "Sending the direct PKG URL to PS4 through Remote Package Installer…"
+                dpiSession?.close()
+                dpiSession = null
+                transferTaskId = null
+                transferTaskIp = null
+                downloadStatus = "Checking remote PKG metadata and HTTP Range support for BinLoader…"
+                try {
+                    val info = withContext(Dispatchers.IO) { RangeUrlProxyServer.inspect(rawUrl) }
+                    proxy = RangeUrlProxyServer(info)
+                    val localUrl = withContext(Dispatchers.IO) { proxy!!.start() }
+                    urlProxyServer = proxy
+                    downloadStatus = "Starting BinLoader streaming. The phone will relay file ranges without saving the full PKG."
+                    val result = withContext(Dispatchers.IO) {
+                        dpiClient.sendPackage(
+                            context = context,
+                            ps4Ip = ip,
+                            phoneHttpUrl = localUrl,
+                            packageName = info.fileName.substringBeforeLast('.', info.fileName),
+                            contentId = info.contentId,
+                            packageType = info.contentType,
+                            packageSize = info.sizeBytes
+                        )
+                    }
+                    dpiSession = result.session
+                    transferProgressStatus = "BinLoader accepted the remote PKG. The phone is streaming HTTP byte ranges from the host to the PS4; keep XP-TRANSFER open."
+                    downloadStatus = result.message
+                } catch (binError: Exception) {
+                    val safeToFallback = (binError as? DpiTransportException)?.safeToFallback
+                        ?: (binError !is DpiTransportException)
+                    proxy?.close()
+                    proxy = null
+                    urlProxyServer = null
+                    if (!safeToFallback || !rpiAvailable) throw binError
+
+                    downloadStatus = "BinLoader streaming is unavailable for this link. Trying direct Remote Package Installer…"
                     val response = withContext(Dispatchers.IO) { installer.installDirect(ip, rawUrl) }
-                    if (!response.accepted) error("PS4 rejected the URL: ${response.message}")
+                    if (!response.accepted) error("RPI rejected the PKG URL: ${response.message}")
                     transferTaskId = response.taskId
                     transferTaskIp = if (response.taskId != null) ip else null
                     transferProgressStatus = if (response.taskId != null) {
-                        "PS4 accepted the remote URL as task #${response.taskId}. The console downloads the PKG from the host."
+                        "RPI accepted remote URL task #${response.taskId}. The PS4 downloads directly from the host."
                     } else {
-                        "PS4 accepted the remote PKG URL. The console downloads it from the host; this RPI response did not include a task ID."
+                        "RPI accepted the remote PKG URL. The PS4 downloads directly from the host."
                     }
-                    downloadStatus = "URL sent successfully. PS4 is downloading directly; the phone is not downloading the package."
-                } else {
-                    downloadStatus = "Checking remote PKG metadata and HTTP Range support for BinLoader…"
-                    val info = withContext(Dispatchers.IO) { RangeUrlProxyServer.inspect(rawUrl) }
-                    urlProxyServer?.close()
-                    urlProxyServer = null
-                    val proxy = RangeUrlProxyServer(info.finalUrl, info)
-                    val localUrl = withContext(Dispatchers.IO) { proxy.start() }
-                    urlProxyServer = proxy
-                    try {
-                        downloadStatus = "Starting BinLoader streaming. The phone will relay file ranges without saving the full PKG."
-                        val result = withContext(Dispatchers.IO) {
-                            dpiClient.sendPackage(
-                                context = context,
-                                ps4Ip = ip,
-                                phoneHttpUrl = localUrl,
-                                packageName = info.fileName.substringBeforeLast('.', info.fileName),
-                                contentId = info.contentId,
-                                packageType = info.contentType,
-                                packageSize = info.sizeBytes
-                            )
-                        }
-                        dpiSession?.close()
-                        dpiSession = result.session
-                        transferTaskId = null
-                        transferTaskIp = null
-                        transferProgressStatus = "BinLoader accepted the remote PKG. The phone is streaming HTTP byte ranges from the host to the PS4; keep XP-TRANSFER open."
-                        downloadStatus = result.message
-                    } catch (error: Exception) {
-                        proxy.close()
-                        urlProxyServer = null
-                        throw error
-                    }
+                    downloadStatus = "RPI accepted the URL. The phone did not download the PKG."
                 }
                 Toast.makeText(context, downloadStatus, Toast.LENGTH_LONG).show()
             } catch (error: Exception) {
+                proxy?.close()
+                urlProxyServer = null
                 downloadStatus = "Could not send PKG URL: ${error.message ?: "unknown error"}"
                 Toast.makeText(context, downloadStatus, Toast.LENGTH_LONG).show()
             } finally {

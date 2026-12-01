@@ -83,8 +83,11 @@ fun XPTransferApp() {
         }
     }
     val browsePackages = { filePicker.launch(arrayOf("*/*")) }
-    val coverPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) selectedFile = selectedFile?.copy(coverUri = uri)
+    val coverPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            selectedFile = selectedFile?.copy(coverUri = uri)
+        }
     }
 
     fun downloadPackage(rawUrl: String) {
@@ -290,7 +293,7 @@ fun XPTransferApp() {
                         FilesScreen(
                             selectedFile = selectedFile,
                             onBrowse = browsePackages,
-                            onPickCover = { coverPicker.launch("image/*") },
+                            onPickCover = { coverPicker.launch(arrayOf("image/*")) },
                             onRemove = {
                                 fileServer?.close()
                                 fileServer = null
@@ -354,7 +357,12 @@ fun XPTransferApp() {
                 confirmLabel = "Continue",
                 onConfirm = {
                     val candidate = directUrl.trim()
-                    if (candidate.substringBefore('?').endsWith(".pkg", true)) {
+                    val parsed = runCatching { java.net.URL(candidate) }.getOrNull()
+                    if (parsed == null || parsed.host.isBlank() ||
+                        (parsed.protocol != "http" && parsed.protocol != "https") || parsed.userInfo != null
+                    ) {
+                        Toast.makeText(context, "Enter a valid HTTP or HTTPS hosting link.", Toast.LENGTH_LONG).show()
+                    } else if (candidate.substringBefore('?').endsWith(".pkg", true)) {
                         downloadPackage(candidate)
                     } else {
                         hostStartUrl = candidate

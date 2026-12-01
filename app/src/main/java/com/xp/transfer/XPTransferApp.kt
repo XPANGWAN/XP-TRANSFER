@@ -395,7 +395,7 @@ fun XPTransferApp() {
         when (dialog) {
             ActiveDialog.SCAN -> InfoDialog(
                 title = "PS4 discovery",
-                message = "The app scans your local Wi-Fi subnet for devices running Remote Package Installer on port 12800. Keep RPI open on the PS4.",
+                message = "The app scans your local Wi-Fi subnet for GoldHEN BinLoader first, then Remote Package Installer as a fallback.",
                 confirm = { dialog = null }, confirmLabel = "Got it", dismiss = { dialog = null }
             )
             ActiveDialog.MANUAL_IP -> EntryDialog(

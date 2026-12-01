@@ -13,7 +13,7 @@ The app must not treat GoldHEN's BinLoader port as an RPI endpoint or send PKG b
 
 ## Current implementation status
 
-The current app contains an RPI-oriented implementation. The DPI/BinLoader primary adapter, its matching installer payload asset, bidirectional socket handshake, and end-to-end PS4 validation are **not yet complete**. Do not label BinLoader transfer as implemented until those pieces are integrated and tested on a real console. A successful Android build alone does not prove a PS4 install works.
+The app now contains an initial DPI/BinLoader adapter, a bundled upstream DPI payload (base64 asset with GPL notice), callback socket handling, package metadata handoff, dual-service discovery, and automatic RPI fallback. This is code-integrated but **not yet verified on a real PS4**. A successful Android build alone does not prove a PS4 install works.
 
 ## Current milestone
 

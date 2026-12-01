@@ -68,6 +68,7 @@ fun XPTransferApp() {
                 val inspected = PackageFileRepository.inspect(context, uri)
                 fileServer?.close()
                 fileServer = null
+                activeServerUrl = null
                 selectedFile = inspected
                 downloadStatus = "Package selected and ready."
                 Toast.makeText(context, "PKG file added to your selection.", Toast.LENGTH_SHORT).show()

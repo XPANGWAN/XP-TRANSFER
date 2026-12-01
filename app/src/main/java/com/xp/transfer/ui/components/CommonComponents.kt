@@ -1,8 +1,5 @@
 package com.xp.transfer.ui.components
 
-package com.xp.transfer
-
-import com.xp.transfer.ui.theme.*
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -30,6 +27,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.platform.LocalContext
 import android.widget.Toast
+import com.xp.transfer.ui.theme.*
 
 
 @Composable

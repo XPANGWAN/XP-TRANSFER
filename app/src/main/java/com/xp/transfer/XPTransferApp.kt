@@ -16,6 +16,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.xp.transfer.data.files.PackageFile
+import com.xp.transfer.data.files.PackageFileRepository
 import com.xp.transfer.ui.components.*
 import com.xp.transfer.ui.screens.*
 import com.xp.transfer.ui.theme.*
@@ -28,13 +30,25 @@ fun XPTransferApp() {
     var dialog by remember { mutableStateOf<ActiveDialog?>(null) }
     var manualIp by remember { mutableStateOf("") }
     var directUrl by remember { mutableStateOf("") }
-    var selectedFile by remember { mutableStateOf<String?>(null) }
+    var selectedFile by remember { mutableStateOf<PackageFile?>(null) }
     val context = LocalContext.current
+
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let {
-            selectedFile = it.lastPathSegment ?: "PKG file selected"
-            Toast.makeText(context, "File selected. Transfer engine comes in the next phase.", Toast.LENGTH_LONG).show()
+        if (uri != null) {
+            try {
+                val flags = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                runCatching { context.contentResolver.takePersistableUriPermission(uri, flags) }
+                selectedFile = PackageFileRepository.inspect(context, uri)
+                Toast.makeText(context, "PKG file added to your selection.", Toast.LENGTH_SHORT).show()
+                tab = 2
+            } catch (error: Exception) {
+                Toast.makeText(context, error.message ?: "Unable to read this package file.", Toast.LENGTH_LONG).show()
+            }
         }
+    }
+
+    val browsePackages = {
+        filePicker.launch(arrayOf("*/*"))
     }
 
     XPTransferTheme {
@@ -75,7 +89,7 @@ fun XPTransferApp() {
                         HomeScreen(
                             onScan = { dialog = ActiveDialog.SCAN },
                             onManual = { dialog = ActiveDialog.MANUAL_IP },
-                            onPhone = { filePicker.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream", "*/*")) },
+                            onPhone = browsePackages,
                             onUrl = { dialog = ActiveDialog.DIRECT_URL }
                         )
                     }
@@ -83,7 +97,8 @@ fun XPTransferApp() {
                     2 -> item {
                         FilesScreen(
                             selectedFile = selectedFile,
-                            onBrowse = { filePicker.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream", "*/*")) }
+                            onBrowse = browsePackages,
+                            onRemove = { selectedFile = null }
                         )
                     }
                     else -> item { SettingsScreen() }
@@ -92,32 +107,32 @@ fun XPTransferApp() {
         }
 
         when (dialog) {
-        ActiveDialog.SCAN -> InfoDialog(
-            title = "PS4 discovery",
-            message = "Automatic discovery will scan your local Wi-Fi network for a compatible Remote Package Installer service. The network engine is being added in the next development phase.",
-            confirm = { dialog = null }, confirmLabel = "Got it", dismiss = { dialog = null }
-        )
-        ActiveDialog.MANUAL_IP -> EntryDialog(
-            title = "Connect using IP", label = "PS4 IP address", value = manualIp,
-            onValue = { manualIp = it }, placeholder = "192.168.1.100",
-            confirmLabel = "Save address",
-            onConfirm = {
-                dialog = null
-                Toast.makeText(context, "Address saved for the connection phase.", Toast.LENGTH_LONG).show()
-            },
-            onDismiss = { dialog = null }
-        )
-        ActiveDialog.DIRECT_URL -> EntryDialog(
-            title = "Add package URL", label = "Direct download link", value = directUrl,
-            onValue = { directUrl = it }, placeholder = "https://example.com/game.pkg",
-            confirmLabel = "Save link",
-            onConfirm = {
-                dialog = null
-                Toast.makeText(context, "Link saved for the transfer phase.", Toast.LENGTH_LONG).show()
-            },
-            onDismiss = { dialog = null }
-        )
-        null -> Unit
+            ActiveDialog.SCAN -> InfoDialog(
+                title = "PS4 discovery",
+                message = "Automatic discovery will scan your local Wi-Fi network for a compatible Remote Package Installer service. The network engine is planned as the next phase.",
+                confirm = { dialog = null }, confirmLabel = "Got it", dismiss = { dialog = null }
+            )
+            ActiveDialog.MANUAL_IP -> EntryDialog(
+                title = "Connect using IP", label = "PS4 IP address", value = manualIp,
+                onValue = { manualIp = it }, placeholder = "192.168.1.100",
+                confirmLabel = "Save address",
+                onConfirm = {
+                    dialog = null
+                    Toast.makeText(context, "Address saved for the connection phase.", Toast.LENGTH_LONG).show()
+                },
+                onDismiss = { dialog = null }
+            )
+            ActiveDialog.DIRECT_URL -> EntryDialog(
+                title = "Add package URL", label = "Direct download link", value = directUrl,
+                onValue = { directUrl = it }, placeholder = "https://example.com/game.pkg",
+                confirmLabel = "Save link",
+                onConfirm = {
+                    dialog = null
+                    Toast.makeText(context, "Link support will be implemented in the download phase.", Toast.LENGTH_LONG).show()
+                },
+                onDismiss = { dialog = null }
+            )
+            null -> Unit
         }
     }
 }

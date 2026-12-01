@@ -40,21 +40,32 @@ class DpiPayloadClient(
     private val callbackTimeoutMs: Int = 12_000
  ) {
     fun probe(ps4Ip: String): Boolean {
-        val ip = InetAddress.getByName(ps4Ip)
+        val ip = runCatching { InetAddress.getByName(ps4Ip) }.getOrNull() ?: return false
         if (ip !is Inet4Address || ip.isLoopbackAddress) return false
-        val connection = (URL("http://$ps4Ip:9090/status").openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 1_500
-            readTimeout = 1_500
-        }
-        return try {
-            if (connection.responseCode !in 200..299) return false
-            val body = connection.inputStream.bufferedReader().use { it.readText() }
-            body.replace(" ", "").replace("\n", "").contains("\"status\":\"ready\"")
-        } catch (_: Exception) {
-            false
-        } finally {
-            connection.disconnect()
+        val statusReady = runCatching {
+            val connection = (URL("http://$ps4Ip:9090/status").openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 1_000
+                readTimeout = 1_000
+            }
+            try {
+                if (connection.responseCode !in 200..299) false
+                else connection.inputStream.bufferedReader().use { it.readText() }
+                    .replace(" ", "").replace("\n", "").contains("\"status\":\"ready\"")
+            } finally {
+                connection.disconnect()
+            }
+        }.getOrDefault(false)
+        if (statusReady) return true
+
+        // Some compatible payload loaders expose only their raw TCP listener.
+        return payloadPortCandidates.any { port ->
+            runCatching {
+                Socket().use { socket ->
+                    socket.connect(java.net.InetSocketAddress(ip, port), 1_000)
+                    true
+                }
+            }.getOrDefault(false)
         }
     }
 

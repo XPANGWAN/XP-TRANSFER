@@ -24,8 +24,11 @@ object GameCoverRepository {
             doFinal(npTitleId.toByteArray(Charsets.US_ASCII)).joinToString("") { "%02X".format(it) }
         }
         val metadataUrl = "https://tmdb.np.dl.playstation.net/tmdb2/${npTitleId}_${digest}/${npTitleId}.json"
-        val metadata = request(metadataUrl).use { connection ->
-            JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+        val metadataConnection = request(metadataUrl)
+        val metadata = try {
+            JSONObject(metadataConnection.inputStream.bufferedReader().use { it.readText() })
+        } finally {
+            metadataConnection.disconnect()
         }
         val iconUrl = metadata.optJSONArray("icons")?.optJSONObject(0)?.optString("icon").orEmpty()
         if (!iconUrl.startsWith("https://")) return null

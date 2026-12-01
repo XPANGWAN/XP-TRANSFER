@@ -11,13 +11,14 @@ data class PackageFile(
     val sizeBytes: Long?,
     val mimeType: String?,
     val coverUri: Uri? = null,
-    val titleId: String? = Regex("""(?i)CUSA\d{5}""").find(name)?.value?.uppercase(Locale.ROOT)
+    val titleId: String? = Regex("""(?i)CUSA\\d{5}""").find(name)?.value?.uppercase(Locale.ROOT),
+    val contentId: String? = Regex("""(?i)(?:UP|EP|JP|HP|PC)\\d{4}-CUSA\\d{5}_00-[A-Z0-9_]+""").find(name)?.value?.uppercase(Locale.ROOT),
+    val contentType: String = "PS4GD"
 ) {
-
     val displayTitle: String
         get() = name.substringBeforeLast('.', name)
             .replace(Regex("""(?i)[._-]+"""), " ")
-            .replace(Regex("""\s+"""), " ")
+            .replace(Regex("""\\s+"""), " ")
             .trim()
 
     val sizeLabel: String
@@ -32,10 +33,12 @@ data class PackageFile(
 }
 
 object PackageFileRepository {
+    private val titleIdPattern = Regex("""(?i)CUSA\\d{5}""")
+    private val contentIdPattern = Regex("""(?i)(?:UP|EP|JP|HP|PC)\\d{4}-CUSA\\d{5}_00-[A-Z0-9_]+""")
+
     fun inspect(context: Context, uri: Uri): PackageFile {
         var name = uri.lastPathSegment?.substringAfterLast('/') ?: "package.pkg"
         var size: Long? = null
-
         context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
             if (cursor.moveToFirst()) {
                 val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
@@ -44,44 +47,35 @@ object PackageFileRepository {
                 if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) size = cursor.getLong(sizeIndex).takeIf { it >= 0L }
             }
         }
-
         require(name.substringAfterLast('.', "").equals("pkg", ignoreCase = true)) {
             "Please select a file with the .pkg extension."
         }
-
-        val titleId = Regex("""(?i)CUSA\d{5}""").find(name)?.value?.uppercase(Locale.ROOT)
-            ?: readTitleIdFromPkgHeader(context, uri)
-
+        val header = readHeaderMetadata(context, uri)
+        val titleId = titleIdPattern.find(name)?.value?.uppercase(Locale.ROOT) ?: header.first
+        val contentId = contentIdPattern.find(name)?.value?.uppercase(Locale.ROOT) ?: header.second
         return PackageFile(
-            uri = uri,
-            name = name,
-            sizeBytes = size,
+            uri = uri, name = name, sizeBytes = size,
             mimeType = context.contentResolver.getType(uri),
-            titleId = titleId
+            titleId = titleId, contentId = contentId
         )
     }
 
-    private fun readTitleIdFromPkgHeader(context: Context, uri: Uri): String? = runCatching {
+    /** Reads only the small PKG header area; never loads the full game into memory. */
+    private fun readHeaderMetadata(context: Context, uri: Uri): Pair<String?, String?> = runCatching {
         context.contentResolver.openInputStream(uri)?.use { input ->
-            var skipped = 0L
-            while (skipped < 0x40L) {
-                val count = input.skip(0x40L - skipped)
-                if (count <= 0L) return@use null
-                skipped += count
-            }
-            val header = ByteArray(36)
+            val header = ByteArray(256 * 1024)
             var offset = 0
             while (offset < header.size) {
                 val count = input.read(header, offset, header.size - offset)
-                if (count < 0) return@use null
+                if (count < 0) break
+                if (count == 0) continue
                 offset += count
             }
-            Regex("""(?i)CUSA\d{5}""")
-                .find(String(header, Charsets.US_ASCII))
-                ?.value
-                ?.uppercase(Locale.ROOT)
+            val text = String(header, 0, offset, Charsets.US_ASCII)
+            titleIdPattern.find(text)?.value?.uppercase(Locale.ROOT) to
+                contentIdPattern.find(text)?.value?.uppercase(Locale.ROOT)
         }
-    }.getOrNull()
+    }.getOrNull() ?: (null to null)
 
     fun withCover(file: PackageFile, coverUri: Uri): PackageFile = file.copy(coverUri = coverUri)
 }

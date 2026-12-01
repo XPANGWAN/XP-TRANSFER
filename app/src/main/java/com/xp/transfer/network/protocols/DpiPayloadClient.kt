@@ -1,0 +1,200 @@
+package com.xp.transfer.network.protocols
+
+import android.content.Context
+import android.util.Base64
+import java.io.ByteArrayOutputStream
+import java.io.Closeable
+import java.io.DataOutputStream
+import java.net.Inet4Address
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.URI
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+data class DpiTransferSession(
+    val callbackSocket: Socket,
+    val ps4Port: Int
+) : Closeable {
+    override fun close() {
+        runCatching { callbackSocket.shutdownOutput() }
+        runCatching { callbackSocket.close() }
+    }
+}
+
+data class DpiTransferResult(
+    val accepted: Boolean,
+    val message: String,
+    val session: DpiTransferSession? = null
+)
+
+/**
+ * GoldHEN BinLoader adapter compatible with the DirectPackageInstaller v1 payload protocol.
+ * A PKG is served over HTTP Range; the DPI payload is sent separately to BinLoader.
+ */
+class DpiPayloadClient(
+    private val payloadPortCandidates: List<Int> = listOf(9090, 9021, 9020),
+    private val callbackTimeoutMs: Int = 12_000
+) {
+    fun sendPackage(
+        context: Context,
+        ps4Ip: String,
+        phoneHttpUrl: String,
+        packageName: String,
+        contentId: String,
+        packageType: String,
+        packageSize: Long,
+        iconBytes: ByteArray? = null
+    ): DpiTransferResult {
+        require(packageSize > 0L) { "The PKG size is unknown or empty." }
+        require(contentId.isNotBlank()) { "The PKG Content ID could not be detected. DPI needs package metadata." }
+        require(packageType.matches(Regex("PS4[A-Z]{2,4}"))) { "Unsupported PS4 package type." }
+
+        val httpUri = URI(phoneHttpUrl)
+        require(httpUri.scheme.equals("http", true) && httpUri.host != null) {
+            "The local package server URL is invalid."
+        }
+        val phoneAddress = InetAddress.getByName(httpUri.host)
+        require(phoneAddress is Inet4Address && !phoneAddress.isLoopbackAddress) {
+            "DPI requires a reachable phone IPv4 address on the PS4 LAN."
+        }
+        val ps4Address = InetAddress.getByName(ps4Ip)
+        require(ps4Address is Inet4Address) { "The PS4 address must be IPv4." }
+
+        val payload = loadAndPatchPayload(context, phoneAddress, 0)
+        val callbackServer = ServerSocket()
+        callbackServer.reuseAddress = true
+        callbackServer.bind(java.net.InetSocketAddress(phoneAddress, 0), 1)
+        callbackServer.soTimeout = callbackTimeoutMs
+        val callbackPort = callbackServer.localPort
+        val patchedPayload = loadAndPatchPayload(context, phoneAddress, callbackPort)
+
+        var payloadSocket: Socket? = null
+        try {
+            var lastError: Exception? = null
+            for (port in payloadPortCandidates) {
+                val candidate = Socket()
+                try {
+                    candidate.connect(java.net.InetSocketAddress(ps4Address, port), 3_000)
+                    candidate.soTimeout = 5_000
+                    candidate.tcpNoDelay = true
+                    payloadSocket = candidate
+                    break
+                } catch (error: Exception) {
+                    lastError = error
+                    runCatching { candidate.close() }
+                }
+            }
+            val sender = payloadSocket ?: throw IllegalStateException(
+                "GoldHEN BinLoader did not respond on ports ${payloadPortCandidates.joinToString()}. Enable Payload Server in GoldHEN.",
+                lastError
+            )
+
+            sender.getOutputStream().use { output ->
+                output.write(patchedPayload)
+                output.flush()
+            }
+            runCatching { sender.close() }
+            payloadSocket = null
+
+            val callback = callbackServer.accept()
+            callback.tcpNoDelay = true
+            callback.soTimeout = 30_000
+            try {
+                val packet = buildPackageMetadata(
+                    phoneHttpUrl,
+                    packageName,
+                    contentId,
+                    packageType,
+                    packageSize,
+                    iconBytes
+                )
+                callback.getOutputStream().apply {
+                    write(packet)
+                    flush()
+                }
+                callbackServer.close()
+                return DpiTransferResult(
+                    accepted = true,
+                    message = "DPI payload received the package metadata. Keep XP-TRANSFER open while the PS4 downloads the PKG.",
+                    session = DpiTransferSession(callback, payloadPortCandidates.first())
+                )
+            } catch (error: Exception) {
+                runCatching { callback.close() }
+                throw error
+            }
+        } catch (error: Exception) {
+            runCatching { payloadSocket?.close() }
+            runCatching { callbackServer.close() }
+            throw error
+        }
+    }
+
+    private fun loadAndPatchPayload(
+        context: Context,
+        phoneAddress: InetAddress,
+        callbackPort: Int
+    ): ByteArray {
+        val encoded = context.assets.open("dpi_payload.b64").bufferedReader(Charsets.US_ASCII).use { it.readText() }
+        val bytes = Base64.decode(encoded, Base64.DEFAULT)
+        val marker = byteArrayOf(0xB4.toByte(), 0xB4.toByte(), 0xB4.toByte(), 0xB4.toByte(), 0xB4.toByte(), 0xB4.toByte())
+        val offset = bytes.indexOfSequence(marker)
+        require(offset >= 0 && offset + 6 <= bytes.size) {
+            "The bundled DPI installer payload is invalid (callback marker missing)."
+        }
+        val ipBytes = phoneAddress.address
+        require(ipBytes.size == 4) { "DPI payload supports IPv4 callback addresses only." }
+        ipBytes.copyInto(bytes, offset)
+        if (callbackPort > 0) {
+            bytes[offset + 4] = (callbackPort ushr 8).toByte()
+            bytes[offset + 5] = callbackPort.toByte()
+        }
+        return bytes
+    }
+
+    private fun buildPackageMetadata(
+        url: String,
+        name: String,
+        contentId: String,
+        type: String,
+        size: Long,
+        icon: ByteArray?
+    ): ByteArray {
+        val output = ByteArrayOutputStream()
+        val data = DataOutputStream(output)
+        fun writeIntLE(value: Int) = data.writeInt(Integer.reverseBytes(value))
+        fun writeString(value: String) {
+            val bytes = value.toByteArray(Charsets.UTF_8)
+            writeIntLE(bytes.size)
+            data.write(bytes)
+        }
+
+        writeIntLE(1) // New package command
+        writeString(url)
+        writeString(name)
+        writeString(contentId)
+        writeString(type)
+        data.writeLong(java.lang.Long.reverseBytes(size))
+        val iconData = icon?.takeIf { it.isNotEmpty() } ?: ByteArray(0)
+        writeIntLE(iconData.size)
+        if (iconData.isNotEmpty()) data.write(iconData)
+        data.flush()
+        return output.toByteArray()
+    }
+
+    private fun ByteArray.indexOfSequence(sequence: ByteArray): Int {
+        if (sequence.isEmpty() || sequence.size > size) return -1
+        for (i in 0..(size - sequence.size)) {
+            var match = true
+            for (j in sequence.indices) {
+                if (this[i + j] != sequence[j]) {
+                    match = false
+                    break
+                }
+            }
+            if (match) return i
+        }
+        return -1
+    }
+}

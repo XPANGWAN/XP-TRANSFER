@@ -24,7 +24,6 @@ data class RemotePkgInfo(
 
 /** Streams remote PKG byte ranges through the phone without staging the package to disk. */
 class RangeUrlProxyServer(
-    private val sourceUrl: String,
     private val info: RemotePkgInfo,
     private val port: Int = 8788
 ) : AutoCloseable {

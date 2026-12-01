@@ -21,6 +21,7 @@ import com.xp.transfer.data.files.PackageFile
 import com.xp.transfer.data.files.PackageFileRepository
 import com.xp.transfer.network.discovery.LanPs4Discovery
 import com.xp.transfer.network.protocols.RemotePackageInstallerClient
+import com.xp.transfer.network.protocols.RpiTaskProgressClient
 import com.xp.transfer.transfer.server.RangeFileServer
 import com.xp.transfer.ui.components.*
 import com.xp.transfer.ui.screens.*
@@ -44,10 +45,14 @@ fun XPTransferApp() {
     var isSending by remember { mutableStateOf(false) }
     var connectedIp by remember { mutableStateOf<String?>(null) }
     var consoleStatus by remember { mutableStateOf("Waiting for a console on your network") }
+    var transferTaskId by remember { mutableStateOf<Long?>(null) }
+    var transferProgressStatus by remember { mutableStateOf("Install task accepted by the PS4.") }
+    var isRefreshingProgress by remember { mutableStateOf(false) }
     var fileServer by remember { mutableStateOf<RangeFileServer?>(null) }\n    var activeServerUrl by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val installer = remember { RemotePackageInstallerClient() }
+    val progressReader = remember { RpiTaskProgressClient() }
 
     DisposableEffect(Unit) {
         onDispose { fileServer?.close() }
@@ -125,6 +130,12 @@ fun XPTransferApp() {
                 downloadStatus = "Sending install request to PS4…"
                 val response = withContext(Dispatchers.IO) { installer.installDirect(ip, url) }
                 downloadStatus = if (response.accepted) {
+                    transferTaskId = response.taskId
+                    transferProgressStatus = if (response.taskId != null) {
+                        "Install task accepted. Refresh to read the PS4 transfer counters."
+                    } else {
+                        "Install request accepted; this RPI version did not return a task ID."
+                    }
                     "PS4 accepted the install request. Keep XP-TRANSFER open during transfer."
                 } else {
                     "PS4 rejected the request: ${response.message}"
@@ -183,7 +194,31 @@ fun XPTransferApp() {
                             consoleAddress = connectedIp?.let { "PS4 • $it" }
                         )
                     }
-                    1 -> item { TransfersScreen() }
+                    1 -> item {
+                        TransfersScreen(
+                            taskId = transferTaskId,
+                            progressStatus = transferProgressStatus,
+                            isRefreshing = isRefreshingProgress,
+                            onRefresh = {
+                                val task = transferTaskId
+                                val ip = connectedIp
+                                if (task != null && ip != null && !isRefreshingProgress) {
+                                    isRefreshingProgress = true
+                                    scope.launch {
+                                        try {
+                                            val progress = withContext(Dispatchers.IO) { progressReader.fetch(ip, task) }
+                                            transferProgressStatus = progress.display() +
+                                                if (progress.errorCode != null && progress.errorCode != 0L) " • PS4 error " + progress.errorCode else ""
+                                        } catch (error: Exception) {
+                                            transferProgressStatus = "Progress unavailable: " + (error.message ?: "PS4 did not respond")
+                                        } finally {
+                                            isRefreshingProgress = false
+                                        }
+                                    }
+                                }
+                            }
+                        )
+                    }
                     2 -> item {
                         FilesScreen(
                             selectedFile = selectedFile,

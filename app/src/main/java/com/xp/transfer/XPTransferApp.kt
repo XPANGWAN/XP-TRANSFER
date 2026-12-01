@@ -30,7 +30,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class ActiveDialog { SCAN, MANUAL_IP, DIRECT_URL }
+private enum class ActiveDialog { SCAN, MANUAL_IP, DIRECT_URL, HOST_BROWSER }
 
 @Composable
 fun XPTransferApp() {
@@ -38,6 +38,7 @@ fun XPTransferApp() {
     var dialog by remember { mutableStateOf<ActiveDialog?>(null) }
     var manualIp by remember { mutableStateOf("") }
     var directUrl by remember { mutableStateOf("") }
+    var hostStartUrl by remember { mutableStateOf("") }
     var selectedFile by remember { mutableStateOf<PackageFile?>(null) }
     var downloadStatus by remember { mutableStateOf("No download started") }
     var isDownloading by remember { mutableStateOf(false) }
@@ -82,6 +83,54 @@ fun XPTransferApp() {
         }
     }
     val browsePackages = { filePicker.launch(arrayOf("*/*")) }
+    val coverPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) selectedFile = selectedFile?.copy(coverUri = uri)
+    }
+
+    fun downloadPackage(rawUrl: String) {
+        if (isDownloading) return
+        isDownloading = true
+        downloadStatus = "Connecting to host and resolving PKG download…"
+        dialog = null
+        scope.launch {
+            try {
+                var lastProgress = -1
+                val result = withContext(Dispatchers.IO) {
+                    DirectPackageDownloader(context).download(rawUrl) { done, total ->
+                        val status = if (total != null && total > 0L) {
+                            val percent = (done * 100 / total).coerceIn(0, 100).toInt()
+                            if (percent != lastProgress) {
+                                lastProgress = percent
+                                "Downloading PKG: $percent%"
+                            } else null
+                        } else {
+                            val megabytes = (done / (1024 * 1024)).toInt()
+                            if (megabytes != lastProgress) {
+                                lastProgress = megabytes
+                                "Downloaded $megabytes MB"
+                            } else null
+                        }
+                        if (status != null) scope.launch(Dispatchers.Main.immediate) { downloadStatus = status }
+                    }
+                }
+                fileServer?.close()
+                fileServer = null
+                activeServerUrl = null
+                selectedFile = result
+                transferTaskId = null
+                transferTaskIp = null
+                transferProgressStatus = "No active install task."
+                downloadStatus = "Download complete: " + result.name
+                tab = 2
+                Toast.makeText(context, "PKG downloaded successfully.", Toast.LENGTH_LONG).show()
+            } catch (error: Exception) {
+                downloadStatus = "Download failed: " + (error.message ?: "Unknown error")
+                Toast.makeText(context, downloadStatus, Toast.LENGTH_LONG).show()
+            } finally {
+                isDownloading = false
+            }
+        }
+    }
 
     fun scanForConsole() {
         if (isScanning) return
@@ -241,6 +290,7 @@ fun XPTransferApp() {
                         FilesScreen(
                             selectedFile = selectedFile,
                             onBrowse = browsePackages,
+                            onPickCover = { coverPicker.launch("image/*") },
                             onRemove = {
                                 fileServer?.close()
                                 fileServer = null
@@ -299,55 +349,27 @@ fun XPTransferApp() {
                 onDismiss = { dialog = null }
             )
             ActiveDialog.DIRECT_URL -> EntryDialog(
-                title = "Download PKG from URL", label = "Direct PKG download link", value = directUrl,
-                onValue = { directUrl = it }, placeholder = "https://example.com/game.pkg",
-                confirmLabel = if (isDownloading) "Downloading…" else "Download PKG",
+                title = "Open host or direct link", label = "Paste a hosting page or direct PKG URL", value = directUrl,
+                onValue = { directUrl = it }, placeholder = "https://vik1ngf1le.online/f/…",
+                confirmLabel = "Continue",
                 onConfirm = {
-                    if (!isDownloading) {
-                        isDownloading = true
-                        downloadStatus = "Connecting to download server…"
-                        dialog = null
-                        scope.launch {
-                            try {
-                                var lastProgress = -1
-                                val result = withContext(Dispatchers.IO) {
-                                    DirectPackageDownloader(context).download(directUrl) { done, total ->
-                                        val status = if (total != null && total > 0L) {
-                                            val percent = (done * 100 / total).coerceIn(0, 100).toInt()
-                                            if (percent != lastProgress) {
-                                                lastProgress = percent
-                                                "Downloading PKG: $percent%"
-                                            } else null
-                                        } else {
-                                            val megabytes = (done / (1024 * 1024)).toInt()
-                                            if (megabytes != lastProgress) {
-                                                lastProgress = megabytes
-                                                "Downloaded $megabytes MB"
-                                            } else null
-                                        }
-                                        if (status != null) scope.launch(Dispatchers.Main.immediate) { downloadStatus = status }
-                                    }
-                                }
-                                fileServer?.close()
-                                fileServer = null
-                                activeServerUrl = null
-                                selectedFile = result
-                                transferTaskId = null
-                                transferTaskIp = null
-                                transferProgressStatus = "No active install task."
-                                downloadStatus = "Download complete: " + result.name
-                                tab = 2
-                                Toast.makeText(context, "PKG downloaded successfully.", Toast.LENGTH_LONG).show()
-                            } catch (error: Exception) {
-                                downloadStatus = "Download failed: " + (error.message ?: "Unknown error")
-                                Toast.makeText(context, downloadStatus, Toast.LENGTH_LONG).show()
-                            } finally {
-                                isDownloading = false
-                            }
-                        }
+                    val candidate = directUrl.trim()
+                    if (candidate.substringBefore('?').endsWith(".pkg", true)) {
+                        downloadPackage(candidate)
+                    } else {
+                        hostStartUrl = candidate
+                        dialog = ActiveDialog.HOST_BROWSER
                     }
                 },
                 onDismiss = { dialog = null }
+            )
+            ActiveDialog.HOST_BROWSER -> HostLinkDialog(
+                initialUrl = hostStartUrl,
+                onDismiss = { dialog = null },
+                onPkgLinkReady = { candidate ->
+                    directUrl = candidate
+                    downloadPackage(candidate)
+                }
             )
             null -> Unit
         }

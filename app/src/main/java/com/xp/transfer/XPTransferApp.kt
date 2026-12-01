@@ -121,7 +121,7 @@ fun XPTransferApp() {
         scope.launch {
             try {
                 val existingServer = fileServer
-                val server = existingServer ?: RangeFileServer(context, file.uri, file.name)
+                val server = existingServer ?: RangeFileServer(context, file.uri, file.name, expectedSize = file.sizeBytes)
                 val url = if (existingServer == null) {
                     withContext(Dispatchers.IO) { server.start() }.also {
                         fileServer = server
@@ -323,4 +323,3 @@ fun XPTransferApp() {
     }
 }
 
-private var activeServerUrl: String? = null

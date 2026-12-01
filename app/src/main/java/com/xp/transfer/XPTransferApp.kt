@@ -16,11 +16,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.xp.transfer.data.downloads.DirectPackageDownloader
 import com.xp.transfer.data.files.PackageFile
 import com.xp.transfer.data.files.PackageFileRepository
 import com.xp.transfer.ui.components.*
 import com.xp.transfer.ui.screens.*
 import com.xp.transfer.ui.theme.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private enum class ActiveDialog { SCAN, MANUAL_IP, DIRECT_URL }
 
@@ -31,7 +35,10 @@ fun XPTransferApp() {
     var manualIp by remember { mutableStateOf("") }
     var directUrl by remember { mutableStateOf("") }
     var selectedFile by remember { mutableStateOf<PackageFile?>(null) }
+    var downloadStatus by remember { mutableStateOf("No download started") }
+    var isDownloading by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -46,10 +53,7 @@ fun XPTransferApp() {
             }
         }
     }
-
-    val browsePackages = {
-        filePicker.launch(arrayOf("*/*"))
-    }
+    val browsePackages = { filePicker.launch(arrayOf("*/*")) }
 
     XPTransferTheme {
         Scaffold(
@@ -98,7 +102,8 @@ fun XPTransferApp() {
                         FilesScreen(
                             selectedFile = selectedFile,
                             onBrowse = browsePackages,
-                            onRemove = { selectedFile = null }
+                            onRemove = { selectedFile = null },
+                            downloadStatus = downloadStatus
                         )
                     }
                     else -> item { SettingsScreen() }
@@ -123,12 +128,38 @@ fun XPTransferApp() {
                 onDismiss = { dialog = null }
             )
             ActiveDialog.DIRECT_URL -> EntryDialog(
-                title = "Add package URL", label = "Direct download link", value = directUrl,
+                title = "Download PKG from URL", label = "Direct PKG download link", value = directUrl,
                 onValue = { directUrl = it }, placeholder = "https://example.com/game.pkg",
-                confirmLabel = "Save link",
+                confirmLabel = if (isDownloading) "Downloading…" else "Download PKG",
                 onConfirm = {
-                    dialog = null
-                    Toast.makeText(context, "Link support will be implemented in the download phase.", Toast.LENGTH_LONG).show()
+                    if (!isDownloading) {
+                        isDownloading = true
+                        downloadStatus = "Connecting to download server…"
+                        dialog = null
+                        scope.launch {
+                            try {
+                                val result = withContext(Dispatchers.IO) {
+                                    DirectPackageDownloader(context).download(directUrl) { done, total ->
+                                        downloadStatus = if (total != null && total > 0L) {
+                                            val percent = (done * 100 / total).coerceIn(0, 100)
+                                            "Downloading PKG: " + percent + "%"
+                                        } else {
+                                            "Downloaded " + (done / (1024 * 1024)) + " MB"
+                                        }
+                                    }
+                                }
+                                selectedFile = result
+                                downloadStatus = "Download complete: " + result.name
+                                tab = 2
+                                Toast.makeText(context, "PKG downloaded successfully.", Toast.LENGTH_LONG).show()
+                            } catch (error: Exception) {
+                                downloadStatus = "Download failed: " + (error.message ?: "Unknown error")
+                                Toast.makeText(context, downloadStatus, Toast.LENGTH_LONG).show()
+                            } finally {
+                                isDownloading = false
+                            }
+                        }
+                    }
                 },
                 onDismiss = { dialog = null }
             )

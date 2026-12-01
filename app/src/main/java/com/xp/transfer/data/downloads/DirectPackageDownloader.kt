@@ -3,6 +3,7 @@ package com.xp.transfer.data.downloads
 import android.content.Context
 import android.net.Uri
 import com.xp.transfer.data.files.PackageFile
+import com.xp.transfer.data.files.PackageFileRepository
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
@@ -91,12 +92,7 @@ class DirectPackageDownloader(private val context: Context) {
                 Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
             }
             temporary = null
-            return PackageFile(
-                uri = Uri.fromFile(target),
-                name = target.name,
-                sizeBytes = target.length(),
-                mimeType = URLConnection.guessContentTypeFromName(target.name)
-            )
+            return PackageFileRepository.inspect(context, Uri.fromFile(target))
         } catch (error: Exception) {
             temporary?.delete()
             throw error

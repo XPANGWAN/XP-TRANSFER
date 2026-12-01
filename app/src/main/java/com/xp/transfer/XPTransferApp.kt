@@ -91,7 +91,7 @@ fun XPTransferApp() {
                     selectedFile = selectedFile?.copy(coverUri = artwork)
                     coverStatus = "Game artwork found automatically."
                 } else {
-                    coverStatus = "Artwork not found for $titleId. You can still add a cover manually."
+                    coverStatus = "No automatic artwork was found for $titleId."
                 }
             }
         }
@@ -122,18 +122,11 @@ fun XPTransferApp() {
     }
     val browsePackages = { filePicker.launch(arrayOf("*/*")) }
 
-    val coverPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-            selectedFile = selectedFile?.copy(coverUri = uri)
-        }
-    }
-
-    fun downloadPackage(rawUrl: String) {
+    fun downloadPackage(rawUrl: String, keepHostBrowser: Boolean = false) {
         if (isDownloading) return
         isDownloading = true
         downloadStatus = "Connecting to host and resolving PKG download…"
-        dialog = null
+        dialog = if (keepHostBrowser) ActiveDialog.HOST_BROWSER else null
         scope.launch {
             try {
                 var lastProgress = -1
@@ -346,6 +339,7 @@ fun XPTransferApp() {
                         TransfersScreen(
                             taskId = transferTaskId,
                             progressStatus = transferProgressStatus,
+                            isDpiSessionActive = dpiSession != null,
                             isRefreshing = isRefreshingProgress,
                             onRefresh = {
                                 val task = transferTaskId
@@ -371,7 +365,6 @@ fun XPTransferApp() {
                         FilesScreen(
                             selectedFile = selectedFile,
                             onBrowse = browsePackages,
-                            onPickCover = { coverPicker.launch(arrayOf("image/*")) },
                             onRemove = {
                                 fileServer?.close()
                                 fileServer = null
@@ -380,6 +373,8 @@ fun XPTransferApp() {
                                 transferTaskId = null
                                 transferTaskIp = null
                                 transferProgressStatus = "No active install task."
+                                dpiSession?.close()
+                                dpiSession = null
                             },
                             onSend = { sendSelectedPackage() },
                             canSend = connectedIp != null && !isSending,
@@ -460,9 +455,11 @@ fun XPTransferApp() {
             ActiveDialog.HOST_BROWSER -> HostLinkDialog(
                 initialUrl = hostStartUrl,
                 onDismiss = { dialog = null },
+                downloadStatus = downloadStatus,
+                isDownloading = isDownloading,
                 onPkgLinkReady = { candidate ->
                     directUrl = candidate
-                    downloadPackage(candidate)
+                    downloadPackage(candidate, keepHostBrowser = true)
                 }
             )
             null -> Unit

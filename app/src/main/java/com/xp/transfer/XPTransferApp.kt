@@ -70,6 +70,9 @@ fun XPTransferApp() {
                 fileServer = null
                 activeServerUrl = null
                 selectedFile = inspected
+                transferTaskId = null
+                transferTaskIp = null
+                transferProgressStatus = "No active install task."
                 downloadStatus = "Package selected and ready."
                 Toast.makeText(context, "PKG file added to your selection.", Toast.LENGTH_SHORT).show()
                 tab = 2
@@ -103,6 +106,7 @@ fun XPTransferApp() {
                     Toast.makeText(context, "No PS4 Remote Package Installer found.", Toast.LENGTH_LONG).show()
                 }
             } catch (error: Exception) {
+                connectedIp = null
                 consoleStatus = "Scan failed: ${error.message ?: "network error"}"
             } finally {
                 isScanning = false
@@ -242,6 +246,9 @@ fun XPTransferApp() {
                                 fileServer = null
                                 activeServerUrl = null
                                 selectedFile = null
+                                transferTaskId = null
+                                transferTaskIp = null
+                                transferProgressStatus = "No active install task."
                             },
                             onSend = { sendSelectedPackage() },
                             canSend = connectedIp != null && !isSending,
@@ -325,6 +332,9 @@ fun XPTransferApp() {
                                 fileServer = null
                                 activeServerUrl = null
                                 selectedFile = result
+                                transferTaskId = null
+                                transferTaskIp = null
+                                transferProgressStatus = "No active install task."
                                 downloadStatus = "Download complete: " + result.name
                                 tab = 2
                                 Toast.makeText(context, "PKG downloaded successfully.", Toast.LENGTH_LONG).show()

@@ -55,7 +55,12 @@ class DirectPackageDownloader(private val context: Context) {
                 mime == "application/vnd.playstation.package" || mime == "application/x-pkg"
             require(isPkg) { "The link did not identify a PKG file. Use a direct .pkg download URL." }
 
-            val safeName = fileName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+            val normalizedName = if (fileName.endsWith(".pkg", true)) {
+                fileName
+            } else {
+                fileName.substringBeforeLast('.', fileName) + ".pkg"
+            }
+            val safeName = normalizedName.replace(Regex("[^A-Za-z0-9._-]"), "_")
                 .take(120).ifBlank { "download.pkg" }
             val target = File(directory, safeName)
             temporary = File.createTempFile("xp-transfer-", ".part", directory)

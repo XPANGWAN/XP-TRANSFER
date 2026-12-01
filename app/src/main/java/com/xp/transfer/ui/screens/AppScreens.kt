@@ -3,9 +3,11 @@ package com.xp.transfer.ui.screens
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.xp.transfer.data.files.PackageFile
 import com.xp.transfer.ui.components.*
 import com.xp.transfer.ui.theme.*
 
@@ -29,17 +31,34 @@ fun TransfersScreen() {
 }
 
 @Composable
-fun FilesScreen(selectedFile: String?, onBrowse: () -> Unit) {
+fun FilesScreen(selectedFile: PackageFile?, onBrowse: () -> Unit, onRemove: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
         PageTitle("Your files", "Choose a package stored on your Android device.")
         ActionCard(
             modifier = Modifier.fillMaxWidth().height(150.dp),
             icon = Icons.Rounded.FolderOpen,
             title = "Browse phone storage",
-            subtitle = selectedFile ?: "Select a PKG file to prepare it",
+            subtitle = selectedFile?.name ?: "Select a PKG file to prepare it",
             accent = Red,
             onClick = onBrowse
         )
+        if (selectedFile != null) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = Panel)
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(selectedFile.name, color = Silver, style = MaterialTheme.typography.titleMedium)
+                    Text(selectedFile.sizeLabel, color = Muted, style = MaterialTheme.typography.bodyMedium)
+                    Text("Selected and ready for the transfer engine", color = Red, style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(onClick = onRemove) {
+                        Icon(Icons.Rounded.DeleteOutline, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Remove selection")
+                    }
+                }
+            }
+        }
         TipCard()
     }
 }

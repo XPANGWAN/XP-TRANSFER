@@ -1,0 +1,11 @@
+DPI payload provenance
+
+The file dpi_payload.b64 is the base64-encoded DirectPackageInstaller PS4 installer payload from:
+https://github.com/edupoko/NeoDPI
+Source ref: DN8
+Upstream path: DirectPackageInstaller/DirectPackageInstaller/payload
+Upstream blob SHA: 990e14b152b0a6edb0bfa8db9dd947b5ac6e375f
+
+The upstream project is distributed under GPL-3.0 (see upstream LICENSE). This binary is included for interoperability with its DPI implementation. Corresponding source is available in the upstream repository under Payload/ and the DirectPackageInstaller project. This project must retain the GPL-3.0 license and source offer when redistributing this payload.
+
+Do not replace this payload with an arbitrary GoldHEN payload. The six-byte B4 marker is patched at runtime with the phone IPv4 address followed by the callback TCP port in network byte order.

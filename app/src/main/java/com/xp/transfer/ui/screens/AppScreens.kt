@@ -31,7 +31,12 @@ fun TransfersScreen() {
 }
 
 @Composable
-fun FilesScreen(selectedFile: PackageFile?, onBrowse: () -> Unit, onRemove: () -> Unit) {
+fun FilesScreen(
+    selectedFile: PackageFile?,
+    onBrowse: () -> Unit,
+    onRemove: () -> Unit,
+    downloadStatus: String
+) {
     Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
         PageTitle("Your files", "Choose a package stored on your Android device.")
         ActionCard(
@@ -59,6 +64,7 @@ fun FilesScreen(selectedFile: PackageFile?, onBrowse: () -> Unit, onRemove: () -
                 }
             }
         }
+        Text(downloadStatus, color = Muted, style = MaterialTheme.typography.bodySmall)
         TipCard()
     }
 }

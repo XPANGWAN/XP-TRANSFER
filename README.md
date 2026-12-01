@@ -13,7 +13,7 @@ The current branch, `feature/modern-titanium-red-ui`, establishes the first nati
 - Phone document picker entry point and direct URL entry dialog
 - GitHub Actions debug APK build
 
-The connection and transfer controls are UI scaffolding only at this stage. They do not yet discover consoles, contact a PS4, download remote files, or install packages.
+The current branch includes initial implementations of LAN discovery, manual RPI probing, Android PKG selection, direct HTTP(S) PKG download, a phone-hosted HTTP Range server, RPI direct-install requests, and task-progress polling. These integrations compile, but their behavior has not yet been validated against a real PS4/RPI installation.
 
 ## Planned engineering phases
 
@@ -42,7 +42,7 @@ Use the app only with packages you own or are authorized to install, and only on
 
 ## Android source architecture
 
-The Android source is split by responsibility so future work does not accumulate in `MainActivity.kt`:
+The Android source is split by responsibility so future work does not accumulate in `MainActivity.kt`. Network and file-transfer implementations are present but remain under integration testing:
 
 ```
 app/src/main/java/com/xp/transfer/

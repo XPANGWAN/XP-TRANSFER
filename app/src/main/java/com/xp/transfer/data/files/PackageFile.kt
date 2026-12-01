@@ -9,8 +9,19 @@ data class PackageFile(
     val uri: Uri,
     val name: String,
     val sizeBytes: Long?,
-    val mimeType: String?
+    val mimeType: String?,
+    val coverUri: Uri? = null
 ) {
+    /** Extracts the common PlayStation title ID format when it is present in the filename. */
+    val titleId: String?
+        get() = Regex("""(?i)CUSA\\d{5}""").find(name)?.value?.uppercase(Locale.ROOT)
+
+    val displayTitle: String
+        get() = name.substringBeforeLast('.', name)
+            .replace(Regex("""(?i)[._-]+"""), " ")
+            .replace(Regex("""\\s+"""), " ")
+            .trim()
+
     val sizeLabel: String
         get() = sizeBytes?.let { bytes ->
             when {
@@ -47,4 +58,6 @@ object PackageFileRepository {
             mimeType = context.contentResolver.getType(uri)
         )
     }
+
+    fun withCover(file: PackageFile, coverUri: Uri): PackageFile = file.copy(coverUri = coverUri)
 }

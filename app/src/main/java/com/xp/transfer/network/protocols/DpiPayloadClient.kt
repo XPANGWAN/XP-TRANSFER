@@ -12,8 +12,6 @@ import java.net.Socket
 import java.net.URI
 import java.net.HttpURLConnection
 import java.net.URL
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 
 class DpiTransportException(message: String, val safeToFallback: Boolean, cause: Throwable? = null) : IllegalStateException(message, cause)
 
@@ -124,6 +122,10 @@ class DpiPayloadClient(
             payloadSocket = null
 
             val callback = callbackServer.accept()
+            if (!callback.inetAddress.address.contentEquals(ps4Address.address)) {
+                runCatching { callback.close() }
+                throw DpiTransportException("A different LAN device connected to the DPI callback port.", safeToFallback = false)
+            }
             callback.tcpNoDelay = true
             callback.soTimeout = 30_000
             try {
@@ -142,7 +144,7 @@ class DpiPayloadClient(
                 callbackServer.close()
                 return DpiTransferResult(
                     accepted = true,
-                    message = "DPI payload received the package metadata. Keep XP-TRANSFER open while the PS4 downloads the PKG.",
+                    message = "BinLoader callback connected and DPI package metadata was sent. Keep XP-TRANSFER open while the PS4 downloads the PKG.",
                     session = DpiTransferSession(callback, selectedPort ?: payloadPortCandidates.first())
                 )
             } catch (error: Exception) {

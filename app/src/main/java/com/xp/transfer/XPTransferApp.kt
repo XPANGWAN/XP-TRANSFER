@@ -22,6 +22,9 @@ import com.xp.transfer.data.files.PackageFileRepository
 import com.xp.transfer.data.files.GameCoverRepository
 import com.xp.transfer.network.discovery.LanPs4Discovery
 import com.xp.transfer.network.protocols.RemotePackageInstallerClient
+import com.xp.transfer.network.protocols.DpiPayloadClient
+import com.xp.transfer.network.protocols.DpiTransferSession
+import com.xp.transfer.network.protocols.DpiTransportException
 import com.xp.transfer.network.protocols.RpiTaskProgressClient
 import com.xp.transfer.transfer.server.RangeFileServer
 import com.xp.transfer.ui.components.*
@@ -53,14 +56,19 @@ fun XPTransferApp() {
     var transferProgressStatus by remember { mutableStateOf("Install task accepted by the PS4.") }
     var isRefreshingProgress by remember { mutableStateOf(false) }
     var fileServer by remember { mutableStateOf<RangeFileServer?>(null) }
+    var dpiSession by remember { mutableStateOf<DpiTransferSession?>(null) }
     var activeServerUrl by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val installer = remember { RemotePackageInstallerClient() }
+    val dpiClient = remember { DpiPayloadClient() }
     val progressReader = remember { RpiTaskProgressClient() }
 
     DisposableEffect(fileServer) {
         onDispose { fileServer?.close() }
+    }
+    DisposableEffect(dpiSession) {
+        onDispose { dpiSession?.close() }
     }
 
     fun resolvePackageCover(file: PackageFile) {
@@ -223,22 +231,59 @@ fun XPTransferApp() {
                 } else {
                     activeServerUrl ?: error("The local package server URL is unavailable.")
                 }
-                downloadStatus = "Sending install request to PS4…"
-                val response = withContext(Dispatchers.IO) { installer.installDirect(ip, url) }
-                downloadStatus = if (response.accepted) {
-                    transferTaskId = response.taskId
-                    transferTaskIp = if (response.taskId != null) ip else null
-                    transferProgressStatus = if (response.taskId != null) {
-                        "Install task accepted. Refresh to read the PS4 transfer counters."
-                    } else {
-                        "Install request accepted; this RPI version did not return a task ID."
+                dpiSession?.close()
+                dpiSession = null
+                transferTaskId = null
+                transferTaskIp = null
+                downloadStatus = "Trying primary BinLoader transfer…"
+
+                val dpiResult = if (!file.contentId.isNullOrBlank() && file.sizeBytes != null && file.sizeBytes > 0L) {
+                    try {
+                        Result.success(withContext(Dispatchers.IO) {
+                            dpiClient.sendPackage(
+                                context = context,
+                                ps4Ip = ip,
+                                phoneHttpUrl = url,
+                                packageName = file.displayTitle,
+                                contentId = file.contentId,
+                                packageType = file.contentType,
+                                packageSize = file.sizeBytes
+                            )
+                        })
+                    } catch (error: Exception) {
+                        Result.failure(error)
                     }
-                    "PS4 accepted the install request. Keep XP-TRANSFER open during transfer."
                 } else {
-                    server.close()
-                    fileServer = null
-                    activeServerUrl = null
-                    "PS4 rejected the request: ${response.message}"
+                    Result.failure(IllegalStateException("PKG metadata is incomplete for DPI; using RPI fallback."))
+                }
+
+                if (dpiResult.isSuccess) {
+                    val result = dpiResult.getOrThrow()
+                    dpiSession = result.session
+                    transferProgressStatus = "BinLoader payload handed off. The PS4 is retrieving the PKG from the phone."
+                    downloadStatus = result.message
+                } else {
+                    val dpiError = dpiResult.exceptionOrNull()!!
+                    val safeToFallback = (dpiError as? DpiTransportException)?.safeToFallback ?: (dpiError !is DpiTransportException)
+                    if (!safeToFallback) throw dpiError
+
+                    downloadStatus = "BinLoader unavailable. Switching to RPI fallback…"
+                    val response = withContext(Dispatchers.IO) { installer.installDirect(ip, url) }
+                    if (response.accepted) {
+                        transferTaskId = response.taskId
+                        transferTaskIp = if (response.taskId != null) ip else null
+                        transferProgressStatus = if (response.taskId != null) {
+                            "RPI accepted the task. Refresh to read the PS4 transfer counters."
+                        } else {
+                            "RPI accepted the install request; this version did not return a task ID."
+                        }
+                        downloadStatus = "RPI fallback accepted the PKG request. Keep XP-TRANSFER open during transfer."
+                    } else {
+                        server.close()
+                        fileServer = null
+                        activeServerUrl = null
+                        error("RPI rejected the request: ${response.message}")
+                    }
                 }
                 Toast.makeText(context, downloadStatus, Toast.LENGTH_LONG).show()
             } catch (error: Exception) {

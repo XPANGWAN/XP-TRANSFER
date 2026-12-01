@@ -18,7 +18,8 @@ class RangeFileServer(
     private val context: Context,
     private val uri: Uri,
     private val displayName: String,
-    private val port: Int = 8787
+    private val port: Int = 8787,
+    private val expectedSize: Long? = null
 ) : AutoCloseable {
     private val running = AtomicBoolean(false)
     private val workers = Executors.newFixedThreadPool(4)
@@ -77,7 +78,7 @@ class RangeFileServer(
             val descriptor = context.contentResolver.openFileDescriptor(uri, "r")
                 ?: throw IllegalStateException("Android could not open the selected package.")
             descriptor.use { pfd ->
-                val length = pfd.statSize
+                val length = pfd.statSize.takeIf { it > 0L } ?: expectedSize ?: -1L
                 if (length <= 0L) throw IllegalStateException("The selected package has an unknown or empty size.")
                 val range = parseRange(rangeHeader, length)
                 if (rangeHeader != null && range == null) {

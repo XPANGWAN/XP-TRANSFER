@@ -14,12 +14,12 @@ data class PackageFile(
 ) {
     /** Extracts the common PlayStation title ID format when it is present in the filename. */
     val titleId: String?
-        get() = Regex("""(?i)CUSA\\d{5}""").find(name)?.value?.uppercase(Locale.ROOT)
+        get() = Regex("""(?i)CUSA\d{5}""").find(name)?.value?.uppercase(Locale.ROOT)
 
     val displayTitle: String
         get() = name.substringBeforeLast('.', name)
             .replace(Regex("""(?i)[._-]+"""), " ")
-            .replace(Regex("""\\s+"""), " ")
+            .replace(Regex("""\s+"""), " ")
             .trim()
 
     val sizeLabel: String

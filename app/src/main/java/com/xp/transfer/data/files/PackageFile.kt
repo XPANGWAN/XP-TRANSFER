@@ -10,11 +10,9 @@ data class PackageFile(
     val name: String,
     val sizeBytes: Long?,
     val mimeType: String?,
-    val coverUri: Uri? = null
+    val coverUri: Uri? = null,
+    val titleId: String? = Regex("""(?i)CUSA\d{5}""").find(name)?.value?.uppercase(Locale.ROOT)
 ) {
-    /** Extracts the common PlayStation title ID format when it is present in the filename. */
-    val titleId: String?
-        get() = Regex("""(?i)CUSA\d{5}""").find(name)?.value?.uppercase(Locale.ROOT)
 
     val displayTitle: String
         get() = name.substringBeforeLast('.', name)
@@ -51,13 +49,39 @@ object PackageFileRepository {
             "Please select a file with the .pkg extension."
         }
 
+        val titleId = Regex("""(?i)CUSA\d{5}""").find(name)?.value?.uppercase(Locale.ROOT)
+            ?: readTitleIdFromPkgHeader(context, uri)
+
         return PackageFile(
             uri = uri,
             name = name,
             sizeBytes = size,
-            mimeType = context.contentResolver.getType(uri)
+            mimeType = context.contentResolver.getType(uri),
+            titleId = titleId
         )
     }
+
+    private fun readTitleIdFromPkgHeader(context: Context, uri: Uri): String? = runCatching {
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            var skipped = 0L
+            while (skipped < 0x40L) {
+                val count = input.skip(0x40L - skipped)
+                if (count <= 0L) return@use null
+                skipped += count
+            }
+            val header = ByteArray(36)
+            var offset = 0
+            while (offset < header.size) {
+                val count = input.read(header, offset, header.size - offset)
+                if (count < 0) return@use null
+                offset += count
+            }
+            Regex("""(?i)CUSA\d{5}""")
+                .find(String(header, Charsets.US_ASCII))
+                ?.value
+                ?.uppercase(Locale.ROOT)
+        }
+    }.getOrNull()
 
     fun withCover(file: PackageFile, coverUri: Uri): PackageFile = file.copy(coverUri = coverUri)
 }

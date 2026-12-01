@@ -23,10 +23,33 @@ fun HomeScreen(onScan: () -> Unit, onManual: () -> Unit, onPhone: () -> Unit, on
 }
 
 @Composable
-fun TransfersScreen() {
+fun TransfersScreen(
+    taskId: Long?,
+    progressStatus: String,
+    isRefreshing: Boolean,
+    onRefresh: () -> Unit
+) {
     Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
         PageTitle("Transfers", "Track every package sent to your console.")
-        EmptyState(Icons.Rounded.SwapHoriz, "Nothing is moving yet", "Your active and completed transfers will appear here.")
+        if (taskId == null) {
+            EmptyState(Icons.Rounded.SwapHoriz, "Nothing is moving yet", "Your active and completed transfers will appear here.")
+        } else {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = Panel)
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("REMOTE PACKAGE INSTALLER", color = Red, style = MaterialTheme.typography.labelSmall)
+                    Text("PS4 task #$taskId", color = Silver, style = MaterialTheme.typography.titleMedium)
+                    Text(progressStatus, color = Muted, style = MaterialTheme.typography.bodyMedium)
+                    Button(onClick = onRefresh, enabled = !isRefreshing, colors = ButtonDefaults.buttonColors(containerColor = Red)) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (isRefreshing) "Refreshing…" else "Refresh PS4 progress")
+                    }
+                }
+            }
+        }
     }
 }
 

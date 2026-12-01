@@ -2,6 +2,7 @@ package com.xp.transfer.ui.components
 
 package com.xp.transfer
 
+import com.xp.transfer.ui.theme.*
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -113,5 +114,26 @@ fun SectionHeading(title: String, action: String) {
 fun StatusPill(text: String) {
     Surface(color = Color(0xFF30251B), shape = RoundedCornerShape(50)) {
         Text(text, color = Color(0xFFFFC078), fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+    }
+}
+
+@Composable
+fun SettingsCard() {
+    Column(Modifier.clip(RoundedCornerShape(20.dp)).background(Panel).border(1.dp, Line, RoundedCornerShape(20.dp)).padding(16.dp)) {
+        SettingRow(Icons.Rounded.Palette, "Appearance", "Titanium Red · Dark")
+        HorizontalDivider(color = Line, modifier = Modifier.padding(vertical = 12.dp))
+        SettingRow(Icons.Rounded.Language, "Language", "English")
+        HorizontalDivider(color = Line, modifier = Modifier.padding(vertical = 12.dp))
+        SettingRow(Icons.Rounded.Wifi, "Connection", "Automatic discovery + Manual IP")
+        HorizontalDivider(color = Line, modifier = Modifier.padding(vertical = 12.dp))
+        SettingRow(Icons.Rounded.Info, "App version", "0.1.0 · Preview")
+    }
+}
+
+@Composable
+fun AboutCard() {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color(0xFF1D1719)).border(1.dp, Color(0xFF42252B), RoundedCornerShape(20.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        Text("BUILT FOR YOUR LOCAL NETWORK", color = Color(0xFFFF7782), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp)
+        Text("XP-TRANSFER is being developed to send your own PKG files from Android to a compatible PS4 installation service.", color = Color(0xFFC9B9BC), fontSize = 12.sp, lineHeight = 18.sp)
     }
 }

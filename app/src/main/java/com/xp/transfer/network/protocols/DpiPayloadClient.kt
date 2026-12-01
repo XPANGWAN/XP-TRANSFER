@@ -12,16 +12,22 @@ import java.net.Socket
 import java.net.URI
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.atomic.AtomicBoolean
 
 class DpiTransportException(message: String, val safeToFallback: Boolean, cause: Throwable? = null) : IllegalStateException(message, cause)
 
 data class DpiTransferSession(
     val callbackSocket: Socket,
-    val ps4Port: Int
+    val ps4Port: Int,
+    private val onClosed: (() -> Unit)? = null
 ) : Closeable {
+    private val closed = AtomicBoolean(false)
+
     override fun close() {
+        if (!closed.compareAndSet(false, true)) return
         runCatching { callbackSocket.shutdownOutput() }
         runCatching { callbackSocket.close() }
+        runCatching { onClosed?.invoke() }
     }
 }
 
@@ -77,7 +83,8 @@ class DpiPayloadClient(
         contentId: String,
         packageType: String,
         packageSize: Long,
-        iconBytes: ByteArray? = null
+        iconBytes: ByteArray? = null,
+        onSessionClosed: (() -> Unit)? = null
     ): DpiTransferResult {
         require(packageSize > 0L) { "The PKG size is unknown or empty." }
         require(contentId.isNotBlank()) { "The PKG Content ID could not be detected. DPI needs package metadata." }
@@ -157,7 +164,7 @@ class DpiPayloadClient(
                 return DpiTransferResult(
                     accepted = true,
                     message = "BinLoader callback connected and DPI package metadata was sent. Keep XP-TRANSFER open while the PS4 downloads the PKG.",
-                    session = DpiTransferSession(callback, selectedPort ?: payloadPortCandidates.first())
+                    session = DpiTransferSession(callback, selectedPort ?: payloadPortCandidates.first(), onSessionClosed)
                 )
             } catch (error: Exception) {
                 runCatching { callback.close() }

@@ -154,6 +154,7 @@ class RangeUrlProxyServer(
                             val count = remote.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
                             if (count < 0) throw java.io.EOFException("The hosting server ended the PKG range early.")
                             if (count > 0) {
+                                lastRequestAtMs = System.currentTimeMillis()
                                 output.write(buffer, 0, count)
                                 remaining -= count.toLong()
                             }

@@ -12,7 +12,7 @@ data class PackageFile(
     val mimeType: String?,
     val coverUri: Uri? = null,
     val titleId: String? = Regex("""(?i)CUSA\d{5}""").find(name)?.value?.uppercase(Locale.ROOT),
-    val contentId: String? = Regex("""(?i)(?:UP|EP|JP|HP|PC)\d{4}-CUSA\d{5}_00-[A-Z0-9_]+""").find(name)?.value?.uppercase(Locale.ROOT),
+    val contentId: String? = Regex("""(?i)[A-Z]{2}\d{4}-CUSA\d{5}_00-[A-Z0-9_]+""").find(name)?.value?.uppercase(Locale.ROOT),
     val contentType: String = "PS4GD"
 ) {
     val displayTitle: String
@@ -34,7 +34,7 @@ data class PackageFile(
 
 object PackageFileRepository {
     private val titleIdPattern = Regex("""(?i)CUSA\d{5}""")
-    private val contentIdPattern = Regex("""(?i)(?:UP|EP|JP|HP|PC)\d{4}-CUSA\d{5}_00-[A-Z0-9_]+""")
+    private val contentIdPattern = Regex("""(?i)[A-Z]{2}\d{4}-CUSA\d{5}_00-[A-Z0-9_]+""")
 
     fun inspect(context: Context, uri: Uri): PackageFile {
         var name = uri.lastPathSegment?.substringAfterLast('/') ?: "package.pkg"

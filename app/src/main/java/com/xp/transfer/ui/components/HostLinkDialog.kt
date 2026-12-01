@@ -2,6 +2,7 @@ package com.xp.transfer.ui.components
 
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Message
 import android.webkit.CookieManager
 import android.webkit.DownloadListener
 import android.webkit.WebChromeClient
@@ -15,7 +16,6 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
@@ -24,6 +24,8 @@ import com.xp.transfer.ui.theme.Muted
 import com.xp.transfer.ui.theme.Panel
 import com.xp.transfer.ui.theme.Red
 import com.xp.transfer.ui.theme.Silver
+import kotlinx.coroutines.delay
+import org.json.JSONTokener
 import java.util.Locale
 
 private fun isPkgCandidate(raw: String): Boolean {
@@ -32,14 +34,10 @@ private fun isPkgCandidate(raw: String): Boolean {
     val path = value.path.orEmpty().lowercase(Locale.ROOT)
     val query = value.query.orEmpty().lowercase(Locale.ROOT)
     return path.endsWith(".pkg") ||
-        (query.contains(".pkg") && (query.contains("download") || query.contains("file"))) ||
-        value.getQueryParameter("filename")?.endsWith(".pkg", true) == true
+        value.getQueryParameter("filename")?.endsWith(".pkg", true) == true ||
+        (query.contains(".pkg") && (query.contains("download") || query.contains("file")))
 }
 
-/**
- * A user-driven host browser. It deliberately keeps ad/redirect pages navigable:
- * users can complete required clicks themselves; no CAPTCHA or access-control bypass.
- */
 @Composable
 fun HostLinkDialog(
     initialUrl: String,
@@ -50,6 +48,41 @@ fun HostLinkDialog(
     var currentUrl by remember { mutableStateOf(initialUrl) }
     var detectedUrl by remember { mutableStateOf<String?>(null) }
     var pageTitle by remember { mutableStateOf("Opening host page…") }
+    var canGoBack by remember { mutableStateOf(false) }
+
+    // Poll the rendered DOM and resource list so links inserted after CAPTCHA,
+    // countdowns, ad steps or JavaScript button presses are discovered too.
+    LaunchedEffect(webView) {
+        while (webView != null) {
+            webView?.evaluateJavascript(
+                """
+                (function() {
+                  const found = [];
+                  const add = value => {
+                    if (typeof value === 'string' && value) found.push(value);
+                  };
+                  document.querySelectorAll('a[href], [data-href], [data-url], form[action]').forEach(el => {
+                    add(el.href);
+                    add(el.getAttribute('data-href'));
+                    add(el.getAttribute('data-url'));
+                    add(el.action);
+                  });
+                  try {
+                    performance.getEntriesByType('resource').forEach(entry => add(entry.name));
+                  } catch (_) {}
+                  return found.find(value =>
+                    /\\.pkg(?:$|[?#])/i.test(value) ||
+                    /[?&](?:filename|file)=[^&#]*\\.pkg/i.test(value)
+                  ) || '';
+                })();
+                """.trimIndent()
+            ) { encoded ->
+                val candidate = runCatching { JSONTokener(encoded).nextValue() as? String }.getOrNull()
+                if (!candidate.isNullOrBlank() && isPkgCandidate(candidate)) detectedUrl = candidate
+            }
+            delay(900)
+        }
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -61,7 +94,16 @@ fun HostLinkDialog(
             shape = MaterialTheme.shapes.large
         ) {
             Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    IconButton(
+                        onClick = {
+                            webView?.goBack()
+                            canGoBack = webView?.canGoBack() == true
+                        },
+                        enabled = canGoBack
+                    ) {
+                        Icon(Icons.Rounded.ArrowBack, contentDescription = "Back", tint = Silver)
+                    }
                     Column(Modifier.weight(1f)) {
                         Text("HOST LINK BROWSER", color = Red, style = MaterialTheme.typography.labelSmall)
                         Text(pageTitle, color = Silver, maxLines = 1, style = MaterialTheme.typography.titleSmall)
@@ -80,41 +122,63 @@ fun HostLinkDialog(
                             settings.domStorageEnabled = true
                             settings.loadsImagesAutomatically = true
                             settings.javaScriptCanOpenWindowsAutomatically = true
+                            // Popups are redirected into this same visible WebView below.
                             settings.setSupportMultipleWindows(true)
                             settings.allowContentAccess = false
                             settings.allowFileAccess = false
                             CookieManager.getInstance().setAcceptCookie(true)
                             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+
                             webChromeClient = object : WebChromeClient() {
                                 override fun onReceivedTitle(view: WebView?, title: String?) {
                                     pageTitle = title?.take(80)?.ifBlank { "Host page" } ?: "Host page"
+                                }
+
+                                override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                                    canGoBack = view?.canGoBack() == true
                                 }
 
                                 override fun onCreateWindow(
                                     view: WebView?,
                                     isDialog: Boolean,
                                     isUserGesture: Boolean,
-                                    resultMsg: android.os.Message?
+                                    resultMsg: Message?
                                 ): Boolean {
                                     val parent = webView ?: return false
                                     val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
-                                    val popup = WebView(context)
-                                    popup.settings.javaScriptEnabled = true
-                                    popup.settings.domStorageEnabled = true
+                                    val popup = WebView(context).apply {
+                                        settings.javaScriptEnabled = true
+                                        settings.domStorageEnabled = true
+                                        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                                    }
                                     popup.webViewClient = object : WebViewClient() {
                                         override fun shouldOverrideUrlLoading(v: WebView?, request: WebResourceRequest?): Boolean {
                                             val target = request?.url?.toString() ?: return false
-                                            if (isPkgCandidate(target)) detectedUrl = target
-                                            parent.loadUrl(target)
-                                            popup.destroy()
+                                            parent.post {
+                                                parent.loadUrl(target)
+                                                currentUrl = target
+                                                canGoBack = parent.canGoBack()
+                                            }
                                             return true
+                                        }
+
+                                        override fun onPageStarted(v: WebView?, url: String?, favicon: Bitmap?) {
+                                            if (!url.isNullOrBlank()) {
+                                                parent.post {
+                                                    parent.loadUrl(url)
+                                                    currentUrl = url
+                                                    canGoBack = parent.canGoBack()
+                                                    if (isPkgCandidate(url)) detectedUrl = url
+                                                }
+                                            }
                                         }
                                     }
                                     transport.webView = popup
-                                    resultMsg.sendToTarget()
+                                    resultMsg?.sendToTarget()
                                     return true
                                 }
                             }
+
                             webViewClient = object : WebViewClient() {
                                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                                     val target = request?.url?.toString() ?: return false
@@ -123,29 +187,41 @@ fun HostLinkDialog(
                                         detectedUrl = target
                                         return true
                                     }
+                                    // Includes ad and intermediate redirect pages: keep them in this WebView.
                                     return false
                                 }
 
                                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                                     if (!url.isNullOrBlank()) {
                                         currentUrl = url
+                                        canGoBack = view?.canGoBack() == true
                                         if (isPkgCandidate(url)) detectedUrl = url
                                     }
                                 }
+
+                                override fun onPageFinished(view: WebView?, url: String?) {
+                                    if (!url.isNullOrBlank()) currentUrl = url
+                                    canGoBack = view?.canGoBack() == true
+                                }
                             }
-                            setDownloadListener(DownloadListener { url, _, contentDisposition, mimeType, _ ->
+
+                            setDownloadListener(DownloadListener { url, _, disposition, mimeType, _ ->
                                 val candidate = url ?: return@DownloadListener
-                                val suggested = contentDisposition.orEmpty()
-                                if (isPkgCandidate(candidate) ||
-                                    suggested.contains(".pkg", true) ||
-                                    mimeType.equals("application/vnd.playstation.package", true) ||
-                                    mimeType.equals("application/octet-stream", true)
+                                val filenameLooksLikePkg = Regex(
+                                    """filename\\*?=.*?\\.pkg(?:["';]|$)""",
+                                    RegexOption.IGNORE_CASE
+                                ).containsMatchIn(disposition.orEmpty())
+                                if (isPkgCandidate(candidate) || filenameLooksLikePkg ||
+                                    mimeType.equals("application/vnd.playstation.package", true)
                                 ) detectedUrl = candidate
                             })
                             loadUrl(initialUrl)
                         }
                     },
-                    update = { webView = it }
+                    update = {
+                        webView = it
+                        canGoBack = it.canGoBack()
+                    }
                 )
                 detectedUrl?.let { candidate ->
                     Text("A possible PKG download link was detected.", color = Silver, style = MaterialTheme.typography.bodySmall)
@@ -158,7 +234,7 @@ fun HostLinkDialog(
                     }
                 }
                 Text(
-                    "Complete any required ad, redirect, or download-button steps here. Sign-in and CAPTCHA checks must be completed by you.",
+                    "Complete CAPTCHA and ad steps yourself. Ad and redirect pages stay inside this browser; use Back to return to the previous page.",
                     color = Muted,
                     style = MaterialTheme.typography.labelSmall
                 )

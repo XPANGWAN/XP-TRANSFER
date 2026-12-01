@@ -1,0 +1,245 @@
+package com.xp.transfer.transfer.server
+
+import android.net.Uri
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.net.HttpURLConnection
+import java.net.Inet4Address
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.SocketException
+import java.net.URL
+import java.util.Collections
+import java.util.UUID
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+
+data class RemotePkgInfo(
+    val finalUrl: String,
+    val fileName: String,
+    val sizeBytes: Long,
+    val contentId: String,
+    val contentType: String = "PS4GD"
+)
+
+/** Streams remote PKG byte ranges through the phone without staging the package to disk. */
+class RangeUrlProxyServer(
+    private val sourceUrl: String,
+    private val info: RemotePkgInfo,
+    private val port: Int = 8788
+) : AutoCloseable {
+    private val running = AtomicBoolean(false)
+    private val workers = Executors.newFixedThreadPool(6)
+    private var listener: ServerSocket? = null
+    private val token = UUID.randomUUID().toString().replace("-", "")
+
+    fun start(): String {
+        check(running.compareAndSet(false, true)) { "URL proxy is already running." }
+        try {
+            val ip = findLanIpv4() ?: error("No local Wi-Fi IPv4 address was found.")
+            val socket = ServerSocket(port, 24, java.net.InetAddress.getByName("0.0.0.0"))
+            socket.soTimeout = 1000
+            listener = socket
+            Thread({
+                while (running.get()) {
+                    try {
+                        val client = socket.accept()
+                        workers.execute { handle(client) }
+                    } catch (_: java.net.SocketTimeoutException) {
+                    } catch (_: SocketException) {
+                        if (running.get()) close()
+                    } catch (_: Exception) {
+                    }
+                }
+            }, "xp-transfer-url-proxy").apply { isDaemon = true; start() }
+            return "http://" + ip + ":" + port + "/pkg/" + token + "/" + Uri.encode(info.fileName)
+        } catch (error: Exception) {
+            close()
+            throw error
+        }
+    }
+
+    private fun handle(client: Socket) {
+        client.use { socket ->
+            socket.soTimeout = 90_000
+            val input = BufferedInputStream(socket.getInputStream())
+            val output = BufferedOutputStream(socket.getOutputStream())
+            val request = readLine(input)?.split(' ') ?: return
+            if (request.size < 2) return
+            val method = request[0].uppercase()
+            val path = request[1].substringBefore('?')
+            var range: String? = null
+            while (true) {
+                val line = readLine(input) ?: break
+                if (line.isEmpty()) break
+                val colon = line.indexOf(':')
+                if (colon > 0 && line.substring(0, colon).equals("Range", true)) {
+                    range = line.substring(colon + 1).trim()
+                }
+            }
+            val expectedPath = "/pkg/" + token + "/" + Uri.encode(info.fileName)
+            if (path != expectedPath || (method != "GET" && method != "HEAD")) {
+                respond(output, 404, "Not Found", 0L)
+                return
+            }
+
+            val upstream = (URL(info.finalUrl).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 20_000
+                readTimeout = 90_000
+                instanceFollowRedirects = true
+                requestMethod = method
+                setRequestProperty("User-Agent", "XP-TRANSFER/0.1")
+                setRequestProperty("Accept", "application/vnd.playstation.package, application/octet-stream, */*")
+                if (range != null) setRequestProperty("Range", range)
+            }
+            try {
+                val status = upstream.responseCode
+                if (range != null && status != HttpURLConnection.HTTP_PARTIAL) {
+                    respond(output, 502, "Upstream Range Unsupported", 0L)
+                    return
+                }
+                if (status !in 200..299) {
+                    respond(output, 502, "Upstream Host Error", 0L)
+                    return
+                }
+                val length = upstream.getHeaderField("Content-Length")?.toLongOrNull() ?: -1L
+                val contentRange = upstream.getHeaderField("Content-Range")
+                val contentType = upstream.contentType?.substringBefore(';') ?: "application/octet-stream"
+                val statusLine = if (status == HttpURLConnection.HTTP_PARTIAL) "206 Partial Content" else "200 OK"
+                output.write(("HTTP/1.1 " + statusLine + "\r\n").toByteArray(Charsets.US_ASCII))
+                output.write(("Content-Type: " + contentType + "\r\n").toByteArray(Charsets.US_ASCII))
+                output.write("Accept-Ranges: bytes\r\n".toByteArray(Charsets.US_ASCII))
+                if (length >= 0L) output.write(("Content-Length: " + length + "\r\n").toByteArray(Charsets.US_ASCII))
+                if (!contentRange.isNullOrBlank()) output.write(("Content-Range: " + contentRange + "\r\n").toByteArray(Charsets.US_ASCII))
+                output.write("Connection: close\r\n\r\n".toByteArray(Charsets.US_ASCII))
+                output.flush()
+                if (method == "GET") {
+                    upstream.inputStream.use { remote ->
+                        val buffer = ByteArray(128 * 1024)
+                        while (running.get()) {
+                            val count = remote.read(buffer)
+                            if (count < 0) break
+                            if (count > 0) {
+                                output.write(buffer, 0, count)
+                                output.flush()
+                            }
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+            } finally {
+                upstream.disconnect()
+            }
+        }
+    }
+
+    private fun respond(output: BufferedOutputStream, code: Int, reason: String, length: Long) {
+        output.write(("HTTP/1.1 " + code + " " + reason + "\r\nContent-Type: text/plain\r\nContent-Length: " + length + "\r\nConnection: close\r\n\r\n")
+            .toByteArray(Charsets.US_ASCII))
+        output.flush()
+    }
+
+    private fun readLine(input: BufferedInputStream): String? {
+        val bytes = ArrayList<Byte>()
+        while (bytes.size < 8192) {
+            val value = input.read()
+            if (value < 0) return if (bytes.isEmpty()) null else bytes.toByteArray().toString(Charsets.US_ASCII).trimEnd('\r')
+            if (value == 10) break
+            bytes.add(value.toByte())
+        }
+        require(bytes.size < 8192) { "HTTP request header line is too long." }
+        return bytes.toByteArray().toString(Charsets.US_ASCII).trimEnd('\r')
+    }
+
+    private fun findLanIpv4(): String? {
+        val interfaces = java.net.NetworkInterface.getNetworkInterfaces() ?: return null
+        val candidates = Collections.list(interfaces)
+            .filter { runCatching { it.isUp && !it.isLoopback }.getOrDefault(false) }
+            .sortedBy {
+                when {
+                    it.name.startsWith("wlan", true) || it.name.contains("wifi", true) -> 0
+                    it.name.startsWith("eth", true) -> 1
+                    else -> 2
+                }
+            }
+        for (network in candidates) {
+            for (address in Collections.list(network.inetAddresses)) {
+                if (address is Inet4Address && !address.isLoopbackAddress &&
+                    !address.isLinkLocalAddress && address.isSiteLocalAddress) {
+                    return address.hostAddress
+                }
+            }
+        }
+        return null
+    }
+
+    override fun close() {
+        running.set(false)
+        runCatching { listener?.close() }
+        listener = null
+        workers.shutdownNow()
+    }
+
+    companion object {
+        private val contentIdPattern = Regex("""(?i)[A-Z]{2}\d{4}-CUSA\d{5}_00-[A-Z0-9_]+""")
+
+        /** Reads only the first 1 MiB and requires a valid HTTP 206 Range response. */
+        fun inspect(rawUrl: String): RemotePkgInfo {
+            val parsed = URL(rawUrl.trim())
+            require(parsed.protocol.equals("http", true) || parsed.protocol.equals("https", true)) {
+                "Only HTTP and HTTPS PKG links are supported."
+            }
+            require(parsed.host.isNotBlank() && parsed.userInfo == null) { "The PKG URL is invalid." }
+            val connection = (parsed.openConnection() as HttpURLConnection).apply {
+                connectTimeout = 20_000
+                readTimeout = 30_000
+                instanceFollowRedirects = true
+                requestMethod = "GET"
+                setRequestProperty("Range", "bytes=0-1048575")
+                setRequestProperty("User-Agent", "XP-TRANSFER/0.1")
+                setRequestProperty("Accept", "application/vnd.playstation.package, application/octet-stream, */*")
+            }
+            try {
+                val status = connection.responseCode
+                require(status == HttpURLConnection.HTTP_PARTIAL) {
+                    "This host does not support HTTP Range requests (HTTP " + status + "). Use a direct PKG host that supports byte ranges."
+                }
+                val contentRange = connection.getHeaderField("Content-Range")
+                    ?: error("The host did not return Content-Range metadata.")
+                val total = Regex("""(?i)^bytes\s+\d+-\d+/(\d+)$""")
+                    .find(contentRange)?.groupValues?.getOrNull(1)?.toLongOrNull()
+                    ?: error("The host returned invalid file-size metadata.")
+                require(total > 0L) { "The remote PKG is empty." }
+                val firstBytes = connection.inputStream.use { input ->
+                    val buffer = ByteArray(1024 * 1024)
+                    var offset = 0
+                    while (offset < buffer.size) {
+                        val count = input.read(buffer, offset, buffer.size - offset)
+                        if (count < 0) break
+                        if (count == 0) continue
+                        offset += count
+                    }
+                    buffer.copyOf(offset)
+                }
+                val contentId = contentIdPattern.find(String(firstBytes, Charsets.ISO_8859_1))?.value?.uppercase()
+                    ?: error("Could not find a PS4 Content ID in the first 1 MiB. This PKG cannot be sent through DPI.")
+                val disposition = connection.getHeaderField("Content-Disposition").orEmpty()
+                val headerName = Regex("""filename\*?\s*=\s*(?:UTF-8'')?["']?([^;"']+)""", RegexOption.IGNORE_CASE)
+                    .find(disposition)?.groupValues?.getOrNull(1)?.trim()
+                val pathName = connection.url.path.substringAfterLast('/').takeIf { it.isNotBlank() }
+                val rawName = (headerName ?: pathName ?: "remote-package.pkg")
+                    .substringBefore('?').substringAfterLast('/')
+                val name = (if (rawName.endsWith(".pkg", true)) rawName else rawName + ".pkg")
+                    .replace(Regex("[^A-Za-z0-9._-]"), "_").take(120).ifBlank { "remote-package.pkg" }
+                RemotePkgInfo(
+                    finalUrl = connection.url.toString(),
+                    fileName = name,
+                    sizeBytes = total,
+                    contentId = contentId
+                )
+            } finally {
+                connection.disconnect()
+            }
+        }
+    }
+}

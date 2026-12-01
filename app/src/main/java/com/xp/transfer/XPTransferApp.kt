@@ -27,6 +27,7 @@ import com.xp.transfer.network.protocols.DpiTransferSession
 import com.xp.transfer.network.protocols.DpiTransportException
 import com.xp.transfer.network.protocols.RpiTaskProgressClient
 import com.xp.transfer.transfer.server.RangeFileServer
+import com.xp.transfer.transfer.server.RangeUrlProxyServer
 import com.xp.transfer.ui.components.*
 import com.xp.transfer.ui.screens.*
 import com.xp.transfer.ui.theme.*
@@ -57,6 +58,7 @@ fun XPTransferApp() {
     var transferProgressStatus by remember { mutableStateOf("Install task accepted by the PS4.") }
     var isRefreshingProgress by remember { mutableStateOf(false) }
     var fileServer by remember { mutableStateOf<RangeFileServer?>(null) }
+    var urlProxyServer by remember { mutableStateOf<RangeUrlProxyServer?>(null) }
     var dpiSession by remember { mutableStateOf<DpiTransferSession?>(null) }
     var activeServerUrl by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
@@ -67,6 +69,9 @@ fun XPTransferApp() {
 
     DisposableEffect(fileServer) {
         onDispose { fileServer?.close() }
+    }
+    DisposableEffect(urlProxyServer) {
+        onDispose { urlProxyServer?.close() }
     }
     DisposableEffect(dpiSession) {
         onDispose { dpiSession?.close() }
@@ -131,29 +136,58 @@ fun XPTransferApp() {
             Toast.makeText(context, downloadStatus, Toast.LENGTH_LONG).show()
             return
         }
-        if (!rpiAvailable) {
-            downloadStatus = "Remote URL installation requires Remote Package Installer on the PS4 (port 12800). BinLoader-only mode cannot use this URL route."
-            Toast.makeText(context, downloadStatus, Toast.LENGTH_LONG).show()
-            return
-        }
         isDownloading = true
-        downloadStatus = "Sending the direct PKG URL to PS4…"
         dialog = if (keepHostBrowser) ActiveDialog.HOST_BROWSER else null
         scope.launch {
             try {
-                val response = withContext(Dispatchers.IO) { installer.installDirect(ip, rawUrl) }
-                if (!response.accepted) error("PS4 rejected the URL: ${response.message}")
-                transferTaskId = response.taskId
-                transferTaskIp = if (response.taskId != null) ip else null
-                transferProgressStatus = if (response.taskId != null) {
-                    "PS4 accepted the remote URL as task #${response.taskId}. The console downloads the PKG from the host."
+                if (rpiAvailable) {
+                    downloadStatus = "Sending the direct PKG URL to PS4 through Remote Package Installer…"
+                    val response = withContext(Dispatchers.IO) { installer.installDirect(ip, rawUrl) }
+                    if (!response.accepted) error("PS4 rejected the URL: ${response.message}")
+                    transferTaskId = response.taskId
+                    transferTaskIp = if (response.taskId != null) ip else null
+                    transferProgressStatus = if (response.taskId != null) {
+                        "PS4 accepted the remote URL as task #${response.taskId}. The console downloads the PKG from the host."
+                    } else {
+                        "PS4 accepted the remote PKG URL. The console downloads it from the host; this RPI response did not include a task ID."
+                    }
+                    downloadStatus = "URL sent successfully. PS4 is downloading directly; the phone is not downloading the package."
                 } else {
-                    "PS4 accepted the remote PKG URL. The console downloads it from the host; this RPI response did not include a task ID."
+                    downloadStatus = "Checking remote PKG metadata and HTTP Range support for BinLoader…"
+                    val info = withContext(Dispatchers.IO) { RangeUrlProxyServer.inspect(rawUrl) }
+                    urlProxyServer?.close()
+                    urlProxyServer = null
+                    val proxy = RangeUrlProxyServer(info.finalUrl, info)
+                    val localUrl = withContext(Dispatchers.IO) { proxy.start() }
+                    urlProxyServer = proxy
+                    try {
+                        downloadStatus = "Starting BinLoader streaming. The phone will relay file ranges without saving the full PKG."
+                        val result = withContext(Dispatchers.IO) {
+                            dpiClient.sendPackage(
+                                context = context,
+                                ps4Ip = ip,
+                                phoneHttpUrl = localUrl,
+                                packageName = info.fileName.substringBeforeLast('.', info.fileName),
+                                contentId = info.contentId,
+                                packageType = info.contentType,
+                                packageSize = info.sizeBytes
+                            )
+                        }
+                        dpiSession?.close()
+                        dpiSession = result.session
+                        transferTaskId = null
+                        transferTaskIp = null
+                        transferProgressStatus = "BinLoader accepted the remote PKG. The phone is streaming HTTP byte ranges from the host to the PS4; keep XP-TRANSFER open."
+                        downloadStatus = result.message
+                    } catch (error: Exception) {
+                        proxy.close()
+                        urlProxyServer = null
+                        throw error
+                    }
                 }
-                downloadStatus = "URL sent successfully. PS4 is downloading the PKG directly; the phone is not downloading the package."
                 Toast.makeText(context, downloadStatus, Toast.LENGTH_LONG).show()
             } catch (error: Exception) {
-                downloadStatus = "Could not send URL to PS4: ${error.message ?: "unknown error"}"
+                downloadStatus = "Could not send PKG URL: ${error.message ?: "unknown error"}"
                 Toast.makeText(context, downloadStatus, Toast.LENGTH_LONG).show()
             } finally {
                 isDownloading = false

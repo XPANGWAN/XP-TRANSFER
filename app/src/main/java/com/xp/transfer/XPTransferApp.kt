@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import com.xp.transfer.data.downloads.DirectPackageDownloader
 import com.xp.transfer.data.files.PackageFile
 import com.xp.transfer.data.files.PackageFileRepository
+import com.xp.transfer.data.files.GameCoverRepository
 import com.xp.transfer.network.discovery.LanPs4Discovery
 import com.xp.transfer.network.protocols.RemotePackageInstallerClient
 import com.xp.transfer.network.protocols.RpiTaskProgressClient
@@ -62,31 +63,6 @@ fun XPTransferApp() {
         onDispose { fileServer?.close() }
     }
 
-    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            try {
-                val flags = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
-                runCatching { context.contentResolver.takePersistableUriPermission(uri, flags) }
-                val inspected = PackageFileRepository.inspect(context, uri)
-                fileServer?.close()
-                fileServer = null
-                activeServerUrl = null
-                selectedFile = inspected
-                coverStatus = "Checking for official game artwork…"
-                resolvePackageCover(inspected)
-                transferTaskId = null
-                transferTaskIp = null
-                transferProgressStatus = "No active install task."
-                downloadStatus = "Package selected and ready."
-                Toast.makeText(context, "PKG file added to your selection.", Toast.LENGTH_SHORT).show()
-                tab = 2
-            } catch (error: Exception) {
-                Toast.makeText(context, error.message ?: "Unable to read this package file.", Toast.LENGTH_LONG).show()
-            }
-        }
-    }
-    val browsePackages = { filePicker.launch(arrayOf("*/*")) }
-
     fun resolvePackageCover(file: PackageFile) {
         val titleId = file.titleId
         if (titleId.isNullOrBlank()) {
@@ -112,6 +88,32 @@ fun XPTransferApp() {
             }
         }
     }
+
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            try {
+                val flags = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                runCatching { context.contentResolver.takePersistableUriPermission(uri, flags) }
+                val inspected = PackageFileRepository.inspect(context, uri)
+                fileServer?.close()
+                fileServer = null
+                activeServerUrl = null
+                selectedFile = inspected
+                coverStatus = "Checking for official game artwork…"
+                resolvePackageCover(inspected)
+                transferTaskId = null
+                transferTaskIp = null
+                transferProgressStatus = "No active install task."
+                downloadStatus = "Package selected and ready."
+                Toast.makeText(context, "PKG file added to your selection.", Toast.LENGTH_SHORT).show()
+                tab = 2
+            } catch (error: Exception) {
+                Toast.makeText(context, error.message ?: "Unable to read this package file.", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+    val browsePackages = { filePicker.launch(arrayOf("*/*")) }
+
     val coverPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }

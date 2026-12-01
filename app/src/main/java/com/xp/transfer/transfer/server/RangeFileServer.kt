@@ -116,7 +116,7 @@ class RangeFileServer(
                 output.flush()
             }
         } finally {
-            duplicate.close()
+            runCatching { duplicate.close() }
         }
     }
 
@@ -125,8 +125,17 @@ class RangeFileServer(
         if (!header.startsWith("bytes=")) return null
         val pieces = header.removePrefix("bytes=").substringBefore(',').split('-', limit = 2)
         if (pieces.size != 2) return null
-        val start = pieces[0].toLongOrNull() ?: 0L
-        val end = pieces[1].toLongOrNull() ?: (length - 1L)
+        val start: Long
+        val end: Long
+        if (pieces[0].isBlank()) {
+            val suffixLength = pieces[1].toLongOrNull() ?: return null
+            if (suffixLength <= 0L) return null
+            start = (length - suffixLength).coerceAtLeast(0L)
+            end = length - 1L
+        } else {
+            start = pieces[0].toLongOrNull() ?: return null
+            end = pieces[1].toLongOrNull() ?: (length - 1L)
+        }
         if (start < 0L || start >= length || end < start) return null
         return start to minOf(end, length - 1L)
     }
@@ -149,8 +158,10 @@ class RangeFileServer(
 
     private fun findLanIpv4(): String? {
         val interfaces = java.net.NetworkInterface.getNetworkInterfaces() ?: return null
-        for (network in java.util.Collections.list(interfaces)) {
-            if (!network.isUp || network.isLoopback) continue
+        val candidates = java.util.Collections.list(interfaces)
+            .filter { it.isUp && !it.isLoopback }
+            .sortedBy { if (it.name.startsWith("wlan", true) || it.name.contains("wifi", true)) 0 else 1 }
+        for (network in candidates) {
             for (address in java.util.Collections.list(network.inetAddresses)) {
                 if (address is java.net.Inet4Address && !address.isLoopbackAddress && address.isSiteLocalAddress) return address.hostAddress
             }

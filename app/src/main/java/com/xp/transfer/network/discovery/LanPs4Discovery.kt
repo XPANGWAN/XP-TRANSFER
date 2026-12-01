@@ -11,6 +11,8 @@ import java.util.Collections
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
+private const val DEFAULT_RPI_PORT = 12800
+
 data class DiscoveredPs4(
     val address: String,
     val port: Int = DEFAULT_RPI_PORT,
@@ -18,7 +20,6 @@ data class DiscoveredPs4(
 )
 
 object LanPs4Discovery {
-    private const val DEFAULT_RPI_PORT = 12800
     private const val MAX_HOSTS_PER_INTERFACE = 512
     private const val WORKER_COUNT = 32
 

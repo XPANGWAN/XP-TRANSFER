@@ -1,5 +1,6 @@
 package com.xp.transfer.ui.screens
 
+import android.widget.ImageView
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -7,6 +8,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.layout.ContentScale
 import com.xp.transfer.data.files.PackageFile
 import com.xp.transfer.ui.components.*
 import com.xp.transfer.ui.theme.*
@@ -34,10 +37,7 @@ fun TransfersScreen(
         if (taskId == null) {
             EmptyState(Icons.Rounded.SwapHoriz, "Nothing is moving yet", "Your active and completed transfers will appear here.")
         } else {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = Panel)
-            ) {
+            Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("REMOTE PACKAGE INSTALLER", color = Red, style = MaterialTheme.typography.labelSmall)
                     Text("PS4 task #$taskId", color = Silver, style = MaterialTheme.typography.titleMedium)
@@ -57,13 +57,14 @@ fun TransfersScreen(
 fun FilesScreen(
     selectedFile: PackageFile?,
     onBrowse: () -> Unit,
+    onPickCover: () -> Unit,
     onRemove: () -> Unit,
     onSend: () -> Unit,
     canSend: Boolean,
     downloadStatus: String
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        PageTitle("Your files", "Choose a package stored on your Android device.")
+        PageTitle("Your files", "Your PKG library with game artwork.")
         ActionCard(
             modifier = Modifier.fillMaxWidth().height(150.dp),
             icon = Icons.Rounded.FolderOpen,
@@ -73,18 +74,42 @@ fun FilesScreen(
             onClick = onBrowse
         )
         if (selectedFile != null) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = Panel)
-            ) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(selectedFile.name, color = Silver, style = MaterialTheme.typography.titleMedium)
-                    Text(selectedFile.sizeLabel, color = Muted, style = MaterialTheme.typography.bodyMedium)
-                    Text("Selected and ready for the transfer engine", color = Red, style = MaterialTheme.typography.bodySmall)
-                    OutlinedButton(onClick = onRemove) {
-                        Icon(Icons.Rounded.DeleteOutline, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Remove selection")
+            Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    if (selectedFile.coverUri != null) {
+                        AndroidView(
+                            modifier = Modifier.width(104.dp).height(142.dp),
+                            factory = { context -> ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP } },
+                            update = { view -> view.setImageURI(selectedFile.coverUri) }
+                        )
+                    } else {
+                        Surface(
+                            modifier = Modifier.width(104.dp).height(142.dp),
+                            color = Raised,
+                            shape = MaterialTheme.shapes.medium
+                        ) {
+                            Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.Center) {
+                                Icon(Icons.Rounded.SportsEsports, contentDescription = null, tint = Red, modifier = Modifier.size(34.dp))
+                                Spacer(Modifier.height(8.dp))
+                                Text("GAME COVER", color = Muted, style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Text(selectedFile.displayTitle, color = Silver, style = MaterialTheme.typography.titleMedium)
+                        selectedFile.titleId?.let { Text(it, color = Red, style = MaterialTheme.typography.labelMedium) }
+                        Text(selectedFile.sizeLabel, color = Muted, style = MaterialTheme.typography.bodyMedium)
+                        Text("Ready for transfer", color = Red, style = MaterialTheme.typography.bodySmall)
+                        OutlinedButton(onClick = onPickCover, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
+                            Icon(Icons.Rounded.Image, contentDescription = null)
+                            Spacer(Modifier.width(5.dp))
+                            Text(if (selectedFile.coverUri == null) "Add cover" else "Change cover")
+                        }
+                        TextButton(onClick = onRemove, contentPadding = PaddingValues(0.dp)) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = null)
+                            Spacer(Modifier.width(5.dp))
+                            Text("Remove file")
+                        }
                     }
                 }
             }

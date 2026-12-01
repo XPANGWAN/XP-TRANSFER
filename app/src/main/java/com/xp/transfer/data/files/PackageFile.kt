@@ -51,8 +51,10 @@ object PackageFileRepository {
             "Please select a file with the .pkg extension."
         }
         val header = readHeaderMetadata(context, uri)
-        val titleId = titleIdPattern.find(name)?.value?.uppercase(Locale.ROOT) ?: header.first
         val contentId = contentIdPattern.find(name)?.value?.uppercase(Locale.ROOT) ?: header.second
+        val titleId = titleIdPattern.find(name)?.value?.uppercase(Locale.ROOT)
+            ?: header.first
+            ?: contentId?.let { titleIdPattern.find(it)?.value?.uppercase(Locale.ROOT) }
         return PackageFile(
             uri = uri, name = name, sizeBytes = size,
             mimeType = context.contentResolver.getType(uri),
@@ -63,7 +65,7 @@ object PackageFileRepository {
     /** Reads only the small PKG header area; never loads the full game into memory. */
     private fun readHeaderMetadata(context: Context, uri: Uri): Pair<String?, String?> = runCatching {
         context.contentResolver.openInputStream(uri)?.use { input ->
-            val header = ByteArray(256 * 1024)
+            val header = ByteArray(1024 * 1024)
             var offset = 0
             while (offset < header.size) {
                 val count = input.read(header, offset, header.size - offset)

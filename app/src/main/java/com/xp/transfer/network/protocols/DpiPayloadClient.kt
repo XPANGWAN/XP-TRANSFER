@@ -13,6 +13,8 @@ import java.net.URI
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
+class DpiTransportException(message: String, val safeToFallback: Boolean, cause: Throwable? = null) : IllegalStateException(message, cause)
+
 data class DpiTransferSession(
     val callbackSocket: Socket,
     val ps4Port: Int
@@ -62,7 +64,6 @@ class DpiPayloadClient(
         val ps4Address = InetAddress.getByName(ps4Ip)
         require(ps4Address is Inet4Address) { "The PS4 address must be IPv4." }
 
-        val payload = loadAndPatchPayload(context, phoneAddress, 0)
         val callbackServer = ServerSocket()
         callbackServer.reuseAddress = true
         callbackServer.bind(java.net.InetSocketAddress(phoneAddress, 0), 1)
@@ -73,6 +74,7 @@ class DpiPayloadClient(
         var payloadSocket: Socket? = null
         try {
             var lastError: Exception? = null
+            var selectedPort: Int? = null
             for (port in payloadPortCandidates) {
                 val candidate = Socket()
                 try {
@@ -80,15 +82,17 @@ class DpiPayloadClient(
                     candidate.soTimeout = 5_000
                     candidate.tcpNoDelay = true
                     payloadSocket = candidate
+                    selectedPort = port
                     break
                 } catch (error: Exception) {
                     lastError = error
                     runCatching { candidate.close() }
                 }
             }
-            val sender = payloadSocket ?: throw IllegalStateException(
+            val sender = payloadSocket ?: throw DpiTransportException(
                 "GoldHEN BinLoader did not respond on ports ${payloadPortCandidates.joinToString()}. Enable Payload Server in GoldHEN.",
-                lastError
+                safeToFallback = true,
+                cause = lastError
             )
 
             sender.getOutputStream().use { output ->
@@ -118,7 +122,7 @@ class DpiPayloadClient(
                 return DpiTransferResult(
                     accepted = true,
                     message = "DPI payload received the package metadata. Keep XP-TRANSFER open while the PS4 downloads the PKG.",
-                    session = DpiTransferSession(callback, payloadPortCandidates.first())
+                    session = DpiTransferSession(callback, selectedPort ?: payloadPortCandidates.first())
                 )
             } catch (error: Exception) {
                 runCatching { callback.close() }
@@ -127,7 +131,8 @@ class DpiPayloadClient(
         } catch (error: Exception) {
             runCatching { payloadSocket?.close() }
             runCatching { callbackServer.close() }
-            throw error
+            if (error is DpiTransportException) throw error
+            throw DpiTransportException(error.message ?: "DPI transfer failed after payload handoff.", safeToFallback = false, cause = error)
         }
     }
 

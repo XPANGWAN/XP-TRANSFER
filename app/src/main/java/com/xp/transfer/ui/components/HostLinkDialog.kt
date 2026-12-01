@@ -71,8 +71,8 @@ fun HostLinkDialog(
                     performance.getEntriesByType('resource').forEach(entry => add(entry.name));
                   } catch (_) {}
                   return found.find(value =>
-                    /\\.pkg(?:$|[?#])/i.test(value) ||
-                    /[?&](?:filename|file)=[^&#]*\\.pkg/i.test(value)
+                    /\.pkg(?:$|[?#])/i.test(value) ||
+                    /[?&](?:filename|file)=[^&#]*\.pkg/i.test(value)
                   ) || '';
                 })();
                 """.trimIndent()
@@ -208,7 +208,7 @@ fun HostLinkDialog(
                             setDownloadListener(DownloadListener { url, _, disposition, mimeType, _ ->
                                 val candidate = url ?: return@DownloadListener
                                 val filenameLooksLikePkg = Regex(
-                                    """filename\\*?=.*?\\.pkg(?:["';]|$)""",
+                                    """filename\*?=.*?\.pkg(?:["';]|$)""",
                                     RegexOption.IGNORE_CASE
                                 ).containsMatchIn(disposition.orEmpty())
                                 if (isPkgCandidate(candidate) || filenameLooksLikePkg ||

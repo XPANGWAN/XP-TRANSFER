@@ -38,3 +38,28 @@ Artifact name: `xp-transfer-debug-apk`
 ## Safety and scope
 
 Use the app only with packages you own or are authorized to install, and only on a console and network you are permitted to access. A successful APK build is not proof that a PS4 transfer or installation works; real-device protocol testing is required.
+
+
+## Android source architecture
+
+The Android source is split by responsibility so future work does not accumulate in `MainActivity.kt`:
+
+```
+app/src/main/java/com/xp/transfer/
+├── MainActivity.kt                 # Android entry point only
+├── XPTransferApp.kt                # App state, navigation, dialogs and app shell
+├── ui/
+│   ├── theme/
+│   │   └── XPTransferTheme.kt      # Titanium Red palette and Material theme
+│   ├── screens/
+│   │   └── AppScreens.kt           # Home, Transfers, Files and Settings screens
+│   └── components/
+│       ├── CommonComponents.kt    # Shared headers, labels, empty states and settings
+│       ├── HomeComponents.kt      # Home cards and transfer overview components
+│       └── Dialogs.kt             # Reusable input and information dialogs
+├── data/                           # Planned: repositories and data sources
+├── domain/                         # Planned: models and transfer use cases
+└── network/                        # Planned: discovery and PS4 service adapters
+```
+
+New functionality should be added in its matching layer: UI in `ui/`, state orchestration in the app layer, transfer rules in `domain/`, storage/network access in `data/` and `network/`. Keep `MainActivity.kt` limited to Android lifecycle setup and launching the app.

@@ -58,6 +58,8 @@ fun FilesScreen(
     selectedFile: PackageFile?,
     onBrowse: () -> Unit,
     onRemove: () -> Unit,
+    onSend: () -> Unit,
+    canSend: Boolean,
     downloadStatus: String
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -87,7 +89,12 @@ fun FilesScreen(
                 }
             }
         }
-        Button(onClick = onSend, enabled = canSend && selectedFile != null, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Red)) {\n            Icon(Icons.Rounded.Send, contentDescription = null)\n            Spacer(Modifier.width(8.dp))\n            Text("Send to PS4")\n        }\n        Text(downloadStatus, color = Muted, style = MaterialTheme.typography.bodySmall)
+        Button(onClick = onSend, enabled = canSend && selectedFile != null, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Red)) {
+            Icon(Icons.Rounded.Send, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text("Send to PS4")
+        }
+        Text(downloadStatus, color = Muted, style = MaterialTheme.typography.bodySmall)
         TipCard()
     }
 }

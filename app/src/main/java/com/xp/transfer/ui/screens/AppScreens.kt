@@ -12,10 +12,10 @@ import com.xp.transfer.ui.components.*
 import com.xp.transfer.ui.theme.*
 
 @Composable
-fun HomeScreen(onScan: () -> Unit, onManual: () -> Unit, onPhone: () -> Unit, onUrl: () -> Unit) {
+fun HomeScreen(onScan: () -> Unit, onManual: () -> Unit, onPhone: () -> Unit, onUrl: () -> Unit, consoleStatus: String, consoleAddress: String?) {
     Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
         HeroTitle()
-        ConsoleCard(onScan = onScan, onManual = onManual)
+        ConsoleCard(onScan = onScan, onManual = onManual, consoleStatus = consoleStatus, consoleAddress = consoleAddress)
         QuickActions(onPhone = onPhone, onUrl = onUrl)
         TransferOverview()
         TipCard()

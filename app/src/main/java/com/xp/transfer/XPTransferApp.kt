@@ -46,6 +46,7 @@ fun XPTransferApp() {
     var connectedIp by remember { mutableStateOf<String?>(null) }
     var consoleStatus by remember { mutableStateOf("Waiting for a console on your network") }
     var transferTaskId by remember { mutableStateOf<Long?>(null) }
+    var transferTaskIp by remember { mutableStateOf<String?>(null) }
     var transferProgressStatus by remember { mutableStateOf("Install task accepted by the PS4.") }
     var isRefreshingProgress by remember { mutableStateOf(false) }
     var fileServer by remember { mutableStateOf<RangeFileServer?>(null) }\n    var activeServerUrl by remember { mutableStateOf<String?>(null) }
@@ -131,6 +132,7 @@ fun XPTransferApp() {
                 val response = withContext(Dispatchers.IO) { installer.installDirect(ip, url) }
                 downloadStatus = if (response.accepted) {
                     transferTaskId = response.taskId
+                    transferTaskIp = if (response.taskId != null) ip else null
                     transferProgressStatus = if (response.taskId != null) {
                         "Install task accepted. Refresh to read the PS4 transfer counters."
                     } else {
@@ -201,7 +203,7 @@ fun XPTransferApp() {
                             isRefreshing = isRefreshingProgress,
                             onRefresh = {
                                 val task = transferTaskId
-                                val ip = connectedIp
+                                val ip = transferTaskIp
                                 if (task != null && ip != null && !isRefreshingProgress) {
                                     isRefreshingProgress = true
                                     scope.launch {

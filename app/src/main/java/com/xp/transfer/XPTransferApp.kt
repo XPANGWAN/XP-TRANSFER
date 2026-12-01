@@ -111,7 +111,6 @@ fun XPTransferApp() {
         isSending = true
         downloadStatus = "Preparing local package server…"
         scope.launch {
-            var createdServer: RangeFileServer? = null
             try {
                 val existingServer = fileServer
                 val server = existingServer ?: RangeFileServer(context, file.uri, file.name)
@@ -132,7 +131,6 @@ fun XPTransferApp() {
                 }
                 Toast.makeText(context, downloadStatus, Toast.LENGTH_LONG).show()
             } catch (error: Exception) {
-                createdServer?.close()
                 downloadStatus = "Transfer request failed: ${error.message ?: "unknown error"}"
                 Toast.makeText(context, downloadStatus, Toast.LENGTH_LONG).show()
             } finally {

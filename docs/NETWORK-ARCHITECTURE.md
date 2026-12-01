@@ -47,7 +47,7 @@ A device is a usable console candidate if either service responds. Manual IP ent
 
 ## Current implementation status
 
-The repository currently has an RPI-focused transfer client and phone-side Range HTTP server. The DPI/BinLoader route is not yet implemented: it still needs the matching installer payload binary, the phone-side callback listener, binary metadata serialization, connection lifecycle handling, and real PS4 testing. Do not claim BinLoader transfer is available until all of those are integrated and validated.
+The repository now includes an initial DPI/BinLoader client, the matching upstream installer payload as a base64 Android asset, a phone-side callback listener, binary metadata serialization, and dual-service discovery with RPI fallback. The adapter still requires build verification and real PS4 testing; do not claim successful console installation until tested.
 
 ## Required verification
 

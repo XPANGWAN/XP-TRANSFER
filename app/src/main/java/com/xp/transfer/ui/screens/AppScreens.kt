@@ -29,23 +29,26 @@ fun HomeScreen(onScan: () -> Unit, onManual: () -> Unit, onPhone: () -> Unit, on
 fun TransfersScreen(
     taskId: Long?,
     progressStatus: String,
+    isDpiSessionActive: Boolean,
     isRefreshing: Boolean,
     onRefresh: () -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
         PageTitle("Transfers", "Track every package sent to your console.")
-        if (taskId == null) {
+        if (taskId == null && !isDpiSessionActive) {
             EmptyState(Icons.Rounded.SwapHoriz, "Nothing is moving yet", "Your active and completed transfers will appear here.")
         } else {
             Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("REMOTE PACKAGE INSTALLER", color = Red, style = MaterialTheme.typography.labelSmall)
-                    Text("PS4 task #$taskId", color = Silver, style = MaterialTheme.typography.titleMedium)
+                    Text(if (isDpiSessionActive) "GOLDHEN BINLOADER • DPI" else "REMOTE PACKAGE INSTALLER", color = Red, style = MaterialTheme.typography.labelSmall)
+                    Text(if (taskId != null) "PS4 task #$taskId" else "Package handoff to PS4", color = Silver, style = MaterialTheme.typography.titleMedium)
                     Text(progressStatus, color = Muted, style = MaterialTheme.typography.bodyMedium)
-                    Button(onClick = onRefresh, enabled = !isRefreshing, colors = ButtonDefaults.buttonColors(containerColor = Red)) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text(if (isRefreshing) "Refreshing…" else "Refresh PS4 progress")
+                    if (taskId != null) {
+                        Button(onClick = onRefresh, enabled = !isRefreshing, colors = ButtonDefaults.buttonColors(containerColor = Red)) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (isRefreshing) "Refreshing…" else "Refresh PS4 progress")
+                        }
                     }
                 }
             }
@@ -57,7 +60,6 @@ fun TransfersScreen(
 fun FilesScreen(
     selectedFile: PackageFile?,
     onBrowse: () -> Unit,
-    onPickCover: () -> Unit,
     onRemove: () -> Unit,
     onSend: () -> Unit,
     canSend: Boolean,
@@ -106,11 +108,6 @@ fun FilesScreen(
                         Text(selectedFile.sizeLabel, color = Muted, style = MaterialTheme.typography.bodyMedium)
                         Text("Ready for transfer", color = Red, style = MaterialTheme.typography.bodySmall)
                         Text(coverStatus, color = Muted, style = MaterialTheme.typography.bodySmall)
-                        OutlinedButton(onClick = onPickCover, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
-                            Icon(Icons.Rounded.Image, contentDescription = null)
-                            Spacer(Modifier.width(5.dp))
-                            Text(if (selectedFile.coverUri == null) "Add cover" else "Change cover")
-                        }
                         TextButton(onClick = onRemove, contentPadding = PaddingValues(0.dp)) {
                             Icon(Icons.Rounded.DeleteOutline, contentDescription = null)
                             Spacer(Modifier.width(5.dp))

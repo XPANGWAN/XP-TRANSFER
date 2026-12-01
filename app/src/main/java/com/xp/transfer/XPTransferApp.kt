@@ -41,6 +41,7 @@ fun XPTransferApp() {
     var hostStartUrl by remember { mutableStateOf("") }
     var selectedFile by remember { mutableStateOf<PackageFile?>(null) }
     var downloadStatus by remember { mutableStateOf("No download started") }
+    var coverStatus by remember { mutableStateOf("Artwork is detected automatically when a PS4 title ID is available.") }
     var isDownloading by remember { mutableStateOf(false) }
     var isScanning by remember { mutableStateOf(false) }
     var isSending by remember { mutableStateOf(false) }
@@ -71,6 +72,8 @@ fun XPTransferApp() {
                 fileServer = null
                 activeServerUrl = null
                 selectedFile = inspected
+                coverStatus = "Checking for official game artwork…"
+                resolvePackageCover(inspected)
                 transferTaskId = null
                 transferTaskIp = null
                 transferProgressStatus = "No active install task."
@@ -83,6 +86,32 @@ fun XPTransferApp() {
         }
     }
     val browsePackages = { filePicker.launch(arrayOf("*/*")) }
+
+    fun resolvePackageCover(file: PackageFile) {
+        val titleId = file.titleId
+        if (titleId.isNullOrBlank()) {
+            coverStatus = "No CUSA title ID found; automatic artwork lookup is unavailable for this file."
+            return
+        }
+        if (file.coverUri != null) {
+            coverStatus = "Game artwork loaded."
+            return
+        }
+        coverStatus = "Finding official game artwork for $titleId…"
+        scope.launch {
+            val artwork = withContext(Dispatchers.IO) {
+                runCatching { GameCoverRepository.fetch(context, titleId) }.getOrNull()
+            }
+            if (selectedFile?.uri == file.uri) {
+                if (artwork != null) {
+                    selectedFile = selectedFile?.copy(coverUri = artwork)
+                    coverStatus = "Game artwork found automatically."
+                } else {
+                    coverStatus = "Artwork not found for $titleId. You can still add a cover manually."
+                }
+            }
+        }
+    }
     val coverPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
@@ -120,6 +149,8 @@ fun XPTransferApp() {
                 fileServer = null
                 activeServerUrl = null
                 selectedFile = result
+                coverStatus = "Checking for official game artwork…"
+                resolvePackageCover(result)
                 transferTaskId = null
                 transferTaskIp = null
                 transferProgressStatus = "No active install task."
@@ -305,7 +336,8 @@ fun XPTransferApp() {
                             },
                             onSend = { sendSelectedPackage() },
                             canSend = connectedIp != null && !isSending,
-                            downloadStatus = downloadStatus
+                            downloadStatus = downloadStatus,
+                            coverStatus = coverStatus
                         )
                     }
                     else -> item { SettingsScreen() }

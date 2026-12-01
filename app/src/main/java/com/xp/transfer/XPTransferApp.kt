@@ -49,13 +49,14 @@ fun XPTransferApp() {
     var transferTaskIp by remember { mutableStateOf<String?>(null) }
     var transferProgressStatus by remember { mutableStateOf("Install task accepted by the PS4.") }
     var isRefreshingProgress by remember { mutableStateOf(false) }
-    var fileServer by remember { mutableStateOf<RangeFileServer?>(null) }\n    var activeServerUrl by remember { mutableStateOf<String?>(null) }
+    var fileServer by remember { mutableStateOf<RangeFileServer?>(null) }
+    var activeServerUrl by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val installer = remember { RemotePackageInstallerClient() }
     val progressReader = remember { RpiTaskProgressClient() }
 
-    DisposableEffect(Unit) {
+    DisposableEffect(fileServer) {
         onDispose { fileServer?.close() }
     }
 

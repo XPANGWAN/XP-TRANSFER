@@ -24,13 +24,17 @@ class RemotePackageInstallerClient(private val port: Int = 12800) {
 
     fun installDirect(ps4Ip: String, packageUrl: String): InstallResponse {
         val ip = validateIp(ps4Ip)
-        require(packageUrl.startsWith("http://") || packageUrl.startsWith("https://")) {
+        val parsedPackageUrl = URL(packageUrl)
+        require(parsedPackageUrl.protocol.equals("http", true) || parsedPackageUrl.protocol.equals("https", true)) {
             "The package URL must use HTTP or HTTPS."
+        }
+        require(parsedPackageUrl.host.isNotBlank() && parsedPackageUrl.userInfo == null) {
+            "The package URL is invalid or contains embedded credentials."
         }
         val connection = (URL("http://$ip:$port/api/install").openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 5000
-            readTimeout = 15000
+            readTimeout = 60000
             doOutput = true
             setRequestProperty("Content-Type", "application/json")
             setRequestProperty("Accept", "application/json")

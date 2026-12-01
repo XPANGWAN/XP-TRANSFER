@@ -145,6 +145,8 @@ fun XPTransferApp() {
         scope.launch {
             var proxy: RangeUrlProxyServer? = null
             try {
+                urlProxyServer?.close()
+                urlProxyServer = null
                 dpiSession?.close()
                 dpiSession = null
                 transferTaskId = null
@@ -164,11 +166,12 @@ fun XPTransferApp() {
                             packageName = info.fileName.substringBeforeLast('.', info.fileName),
                             contentId = info.contentId,
                             packageType = info.contentType,
-                            packageSize = info.sizeBytes
+                            packageSize = info.sizeBytes,
+                            onSessionClosed = { proxy?.close() }
                         )
                     }
                     dpiSession = result.session
-                    transferProgressStatus = "BinLoader accepted the remote PKG. The phone is streaming HTTP byte ranges from the host to the PS4; keep XP-TRANSFER open."
+                    transferProgressStatus = "BinLoader accepted the remote PKG. The phone is streaming validated HTTP byte ranges; the proxy stays active during requests and closes after 5 minutes idle or when the session is cancelled."
                     downloadStatus = result.message
                 } catch (binError: Exception) {
                     val safeToFallback = (binError as? DpiTransportException)?.safeToFallback

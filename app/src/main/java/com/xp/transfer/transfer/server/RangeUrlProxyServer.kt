@@ -198,7 +198,7 @@ class RangeUrlProxyServer(
                 setRequestProperty("User-Agent", "XP-TRANSFER/0.1")
                 setRequestProperty("Accept", "application/vnd.playstation.package, application/octet-stream, */*")
             }
-            try {
+            return try {
                 val status = connection.responseCode
                 require(status == HttpURLConnection.HTTP_PARTIAL) {
                     "This host does not support HTTP Range requests (HTTP " + status + "). Use a direct PKG host that supports byte ranges."

@@ -89,23 +89,28 @@ object LanPs4Discovery {
     }
 
     private fun probeBinLoader(host: String, timeoutMs: Int): Boolean {
-        val connection = try {
-            (URL("http://$host:$DEFAULT_BINLOADER_PORT/status").openConnection() as HttpURLConnection).apply {
+        val statusReady = runCatching {
+            val connection = (URL("http://$host:$DEFAULT_BINLOADER_PORT/status").openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = timeoutMs
                 readTimeout = timeoutMs
             }
-        } catch (_: Exception) {
-            return false
-        }
-        return try {
-            if (connection.responseCode !in 200..299) return false
-            val body = connection.inputStream.bufferedReader().use { it.readText() }
-            body.replace(" ", "").replace("\n", "").contains("\"status\":\"ready\"")
-        } catch (_: Exception) {
-            false
-        } finally {
-            connection.disconnect()
+            try {
+                if (connection.responseCode !in 200..299) false
+                else connection.inputStream.bufferedReader().use { it.readText() }
+                    .replace(" ", "").replace("\n", "").contains("\"status\":\"ready\"")
+            } finally {
+                connection.disconnect()
+            }
+        }.getOrDefault(false)
+        if (statusReady) return true
+        return listOf(DEFAULT_BINLOADER_PORT, 9021, 9020).any { port ->
+            runCatching {
+                Socket().use { socket ->
+                    socket.connect(InetSocketAddress(host, port), timeoutMs)
+                    true
+                }
+            }.getOrDefault(false)
         }
     }
 

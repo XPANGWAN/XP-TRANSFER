@@ -241,7 +241,6 @@ fun XPTransferApp() {
                 }
             } catch (error: Exception) {
                 connectedIp = null
-                rpiAvailable = false
                 consoleStatus = "Scan failed: ${error.message ?: "network error"}"
             } finally {
                 isScanning = false

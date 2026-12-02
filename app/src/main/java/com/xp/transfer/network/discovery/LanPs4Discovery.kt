@@ -13,28 +13,23 @@ import java.util.Collections
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
-private const val DEFAULT_RPI_PORT = 12800
 private const val DEFAULT_BINLOADER_PORT = 9090
 
 data class DiscoveredPs4(
     val address: String,
-    val port: Int = DEFAULT_RPI_PORT,
-    val rpiResponded: Boolean,
+    val port: Int = DEFAULT_BINLOADER_PORT,
+    val rpiResponded: Boolean = false,
     val binLoaderResponded: Boolean
 ) {
-    val apiResponded: Boolean get() = rpiResponded
-    val hasInstallService: Boolean get() = rpiResponded || binLoaderResponded
+    val apiResponded: Boolean get() = false
+    val hasInstallService: Boolean get() = binLoaderResponded
 }
 
 object LanPs4Discovery {
     private const val MAX_HOSTS_PER_INTERFACE = 512
     private const val WORKER_COUNT = 48
 
-    suspend fun scan(
-        port: Int = DEFAULT_RPI_PORT,
-        timeoutMs: Int = 650
-    ): List<DiscoveredPs4> = withContext(Dispatchers.IO) {
-        require(port in 1..65535) { "Invalid RPI port." }
+    suspend fun scan(timeoutMs: Int = 650): List<DiscoveredPs4> = withContext(Dispatchers.IO) {
         val hosts = subnetHosts()
         if (hosts.isEmpty()) return@withContext emptyList()
 
@@ -42,49 +37,17 @@ object LanPs4Discovery {
         try {
             val futures = hosts.map { host ->
                 executor.submit<DiscoveredPs4?> {
-                    val rpi = probeRpi(host, port, timeoutMs.coerceAtLeast(100))
                     val binLoader = probeBinLoader(host, timeoutMs.coerceAtLeast(100))
-                    if (rpi || binLoader) DiscoveredPs4(host, port, rpi, binLoader) else null
+                    if (binLoader) DiscoveredPs4(host, binLoaderResponded = true) else null
                 }
             }
             futures.mapNotNull { future ->
                 runCatching {
                     future.get((timeoutMs * 2L) + 1_500L, TimeUnit.MILLISECONDS)
                 }.getOrNull()
-            }.sortedWith(
-                compareByDescending<DiscoveredPs4> { it.binLoaderResponded }
-                    .thenByDescending { it.rpiResponded }
-                    .thenBy { it.address }
-            )
+            }.sortedBy { it.address }
         } finally {
             executor.shutdownNow()
-        }
-    }
-
-    private fun probeRpi(host: String, port: Int, timeoutMs: Int): Boolean {
-        return try {
-            Socket().use { socket ->
-                socket.connect(InetSocketAddress(host, port), timeoutMs)
-                socket.soTimeout = timeoutMs
-                val body = """{"title_id":"CUSA00000"}"""
-                val bytes = body.toByteArray(Charsets.UTF_8)
-                val request = buildString {
-                    append("POST /api/is_exists HTTP/1.1\r\n")
-                    append("Host: ").append(host).append(':').append(port).append("\r\n")
-                    append("Content-Type: application/json\r\n")
-                    append("Content-Length: ").append(bytes.size).append("\r\n")
-                    append("Connection: close\r\n\r\n")
-                }.toByteArray(Charsets.US_ASCII)
-                socket.getOutputStream().apply {
-                    write(request)
-                    write(bytes)
-                    flush()
-                }
-                socket.getInputStream().bufferedReader(Charsets.US_ASCII).use { it.readLine().orEmpty() }
-                    .contains(" 200 ")
-            }
-        } catch (_: Exception) {
-            false
         }
     }
 

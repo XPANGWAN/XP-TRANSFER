@@ -424,8 +424,7 @@ fun XPTransferApp() {
                                 Toast.makeText(context, consoleStatus, Toast.LENGTH_LONG).show()
                             } catch (error: Exception) {
                                 connectedIp = null
-                                rpiAvailable = false
-                                consoleStatus = "Connection check failed: ${error.message ?: "network error"}"
+                                            consoleStatus = "Connection check failed: ${error.message ?: "network error"}"
                                 Toast.makeText(context, consoleStatus, Toast.LENGTH_LONG).show()
                             }
                         }
